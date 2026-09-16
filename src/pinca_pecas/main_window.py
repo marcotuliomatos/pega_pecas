@@ -129,7 +129,6 @@ class MainWindow(QMainWindow):
         open_btn = QPushButton("Abrir PDF")
         open_btn.clicked.connect(self.open_pdf_for_extraction)
         self.pdf_label = QLabel("Nenhum arquivo selecionado.")
-        self.pdf_label.setStyleSheet("color: #b42318;")
         self.pdf_label.setWordWrap(True)
         self.view_all_btn = QPushButton("Ver Todos os Marcadores")
         self.view_all_btn.setEnabled(False)
@@ -206,7 +205,6 @@ class MainWindow(QMainWindow):
         save_group = QGroupBox("4. Opções de Salvamento")
         save_layout = QHBoxLayout(save_group)
         self.size_label = QLabel("Tamanho estimado: 0 KB")
-        self.size_label.setStyleSheet("color: #175cd3;")
         self.radio_single = QRadioButton("Salvar em um arquivo único")
         self.radio_separate = QRadioButton("Salvar cada documento separadamente")
         self.radio_single.setChecked(True)
@@ -242,7 +240,6 @@ class MainWindow(QMainWindow):
         btn = QPushButton("Abrir PDF")
         btn.clicked.connect(self.open_pdf_for_split)
         self.split_label = QLabel("Nenhum arquivo selecionado.")
-        self.split_label.setStyleSheet("color: #b42318;")
         row.addWidget(btn)
         row.addWidget(self.split_label, 1)
         root.addWidget(group)
@@ -254,7 +251,6 @@ class MainWindow(QMainWindow):
         self.chunk_spin.setValue(100)
         self.chunk_spin.valueChanged.connect(self.update_split_info)
         self.split_info = QLabel("Selecione um PDF para calcular a divisão.")
-        self.split_info.setStyleSheet("color: #175cd3;")
         form.addRow("Dividir a cada", self.chunk_spin)
         form.addRow("", QLabel("páginas."))
         form.addRow(self.split_info)
@@ -278,7 +274,6 @@ class MainWindow(QMainWindow):
         btn = QPushButton("Abrir PDF")
         btn.clicked.connect(self.open_pdf_for_acts)
         self.acts_label = QLabel("Nenhum arquivo selecionado.")
-        self.acts_label.setStyleSheet("color: #b42318;")
         row.addWidget(btn)
         row.addWidget(self.acts_label, 1)
         root.addWidget(group)
@@ -295,7 +290,6 @@ class MainWindow(QMainWindow):
         line.addStretch(1)
         form.addRow(line)
         info = QLabel("Atos incluem: Despacho, Decisão, Sentença, Ata, Acórdão, Voto.")
-        info.setStyleSheet("color: #175cd3;")
         form.addRow(info)
         root.addWidget(options)
 
@@ -356,7 +350,6 @@ class MainWindow(QMainWindow):
             self.total_pdf_size = os.path.getsize(path)
             self.all_markers = markers
             self.pdf_label.setText(f"{path} ({total} páginas)")
-            self.pdf_label.setStyleSheet("color: #067647;")
             self.view_all_btn.setEnabled(bool(markers))
             self.refresh_extract_results()
             if not markers:
@@ -381,7 +374,6 @@ class MainWindow(QMainWindow):
                 item.widget().deleteLater()
         for value in self.active_filters:
             badge = QFrame()
-            badge.setStyleSheet("QFrame { background: #e8e8e8; border: 1px solid #c8c8c8; border-radius: 10px; } QLabel { border: 0; } QPushButton { border: 0; font-weight: bold; }")
             row = QHBoxLayout(badge)
             row.setContentsMargins(8, 2, 4, 2)
             label = QLabel(value)
@@ -636,7 +628,6 @@ class MainWindow(QMainWindow):
         self.all_markers.clear()
         self.active_filters.clear()
         self.pdf_label.setText("Nenhum arquivo selecionado.")
-        self.pdf_label.setStyleSheet("color: #b42318;")
         self.view_all_btn.setEnabled(False)
         self.filter_entry.clear()
         self.content_entry.clear()
@@ -655,7 +646,6 @@ class MainWindow(QMainWindow):
             self.split_pdf_path = path
             self.split_total_pages = total
             self.split_label.setText(f"{path} ({total} páginas)")
-            self.split_label.setStyleSheet("color: #067647;")
             self.update_split_info()
         except Exception as exc:
             self._error("Erro", f"Não foi possível abrir o arquivo.\nErro: {exc}")
@@ -729,7 +719,6 @@ class MainWindow(QMainWindow):
             self.acts_pdf_path = path
             self.acts_total_pages = total
             self.acts_label.setText(f"{path} ({total} páginas)")
-            self.acts_label.setStyleSheet("color: #067647;")
         except Exception as exc:
             self._error("Erro", f"Não foi possível abrir o arquivo.\nErro: {exc}")
 

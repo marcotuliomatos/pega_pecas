@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QFont, QImage, QPixmap
+from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -49,7 +49,8 @@ class AboutDialog(QDialog):
 
         title = QLabel("Pinça Peças")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        font = QFont("Helvetica", 19)
+        font = title.font()
+        font.setPointSize(max(font.pointSize() + 6, 18))
         font.setBold(True)
         title.setFont(font)
         layout.addWidget(title)
@@ -59,12 +60,10 @@ class AboutDialog(QDialog):
         layout.addWidget(author)
 
         free = QLabel("Uso gratuito.")
-        free.setStyleSheet("color: #163f75;")
         free.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(free)
 
         no_sale = QLabel("Proibido a comercialização.")
-        no_sale.setStyleSheet("color: #b42318;")
         no_sale.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(no_sale)
 
@@ -210,7 +209,6 @@ class PreviewDialog(QDialog):
                 image = QImage(pix.samples, pix.width, pix.height, pix.stride, fmt).copy()
                 label = QLabel()
                 label.setPixmap(QPixmap.fromImage(image))
-                label.setStyleSheet("background: white; border: 1px solid #b8b8b8;")
                 self.pages_layout.addWidget(label, alignment=Qt.AlignmentFlag.AlignHCenter)
             self.status.setText(f"Pronto. ({len(self.page_indices)} páginas exibidas)")
         except Exception as exc:
