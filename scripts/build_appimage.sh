@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../"
 cd "$ROOT_DIR"
 
 if [[ "$(uname -s)" != "Linux" ]]; then
@@ -45,6 +45,8 @@ OUTPUT_FILE="$OUTPUT_DIR/Pinca_Pecas-${VERSION}-${ARCH}.AppImage"
 PYINSTALLER_DIR="$ROOT_DIR/dist/$APP_NAME"
 PYINSTALLER_BIN="$PYINSTALLER_DIR/$APP_NAME"
 ICON_SOURCE="$ROOT_DIR/src/pinca_pecas/assets/logo.png"
+BUILD_VENV="${APPIMAGE_BUILD_VENV:-$ROOT_DIR/build/appimage-venv}"
+VENV_PYTHON="$BUILD_VENV/bin/python"
 
 log() {
     printf '\n==> %s\n' "$*"
@@ -67,18 +69,27 @@ require_command ln
 require_command mv
 
 if [[ "${SKIP_PYINSTALLER_BUILD:-0}" != "1" ]]; then
-    log "Instalando dependências de build"
-    "$PYTHON" -m pip install -e '.[build]'
+    if [[ ! -x "$VENV_PYTHON" ]]; then
+        log "Criando ambiente virtual de build"
+        if ! "$PYTHON" -m venv "$BUILD_VENV"; then
+            echo "Erro: não foi possível criar o ambiente virtual em: $BUILD_VENV" >&2
+            echo "Verifique se o módulo venv está disponível para $PYTHON." >&2
+            exit 1
+        fi
+    fi
+
+    log "Instalando dependências no ambiente virtual de build"
+    "$VENV_PYTHON" -m pip install -e "${ROOT_DIR}[build]"
 
     log "Gerando bundle Linux com PyInstaller"
-    "$PYTHON" scripts/build_executable.py
+    "$VENV_PYTHON" "$ROOT_DIR/scripts/build_executable.py"
 else
     log "Pulando PyInstaller porque SKIP_PYINSTALLER_BUILD=1"
 fi
 
 if [[ ! -x "$PYINSTALLER_BIN" ]]; then
     echo "Erro: bundle PyInstaller não encontrado em: $PYINSTALLER_BIN" >&2
-    echo "Execute ./build_linux.sh ou remova SKIP_PYINSTALLER_BUILD=1." >&2
+    echo "Execute scripts/build_linux.sh ou remova SKIP_PYINSTALLER_BUILD=1." >&2
     exit 1
 fi
 
