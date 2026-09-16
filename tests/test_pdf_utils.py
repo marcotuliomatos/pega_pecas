@@ -2,7 +2,15 @@ from pathlib import Path
 
 from pypdf import PdfWriter
 
-from pinca_pecas.pdf_utils import extract_recent_acts, load_markers, save_pages_as_pdf, split_pdf
+from pinca_pecas.models import Marker
+from pinca_pecas.pdf_utils import (
+    extract_recent_acts,
+    filter_markers,
+    load_markers,
+    markers_by_titles,
+    save_pages_as_pdf,
+    split_pdf,
+)
 
 
 def make_pdf(path: Path):
@@ -55,3 +63,26 @@ def test_list_pdf_files_case_insensitive(tmp_path: Path):
     (tmp_path / "ignorar.txt").write_bytes(b"")
 
     assert [path.name for path in list_pdf_files(tmp_path)] == ["a.pdf", "B.PDF", "c.PdF"]
+
+
+def test_filter_markers_without_filters_returns_all():
+    markers = [
+        Marker("Petição Inicial", 0, 1),
+        Marker("Despacho", 2, 3),
+        Marker("Sentença", 4, 5),
+    ]
+
+    assert filter_markers(markers, [], False) == markers
+
+
+def test_markers_by_titles_uses_checkbox_selection_as_batch_template():
+    markers = [
+        Marker("Petição Inicial", 0, 1),
+        Marker("Despacho", 2, 3),
+        Marker("Documento", 4, 5),
+        Marker("Sentença", 6, 7),
+    ]
+
+    selected = markers_by_titles(markers, ["Despacho", "Sentença"])
+
+    assert [marker.title for marker in selected] == ["Despacho", "Sentença"]

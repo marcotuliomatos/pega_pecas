@@ -43,6 +43,7 @@ from .pdf_utils import (
     find_text_page,
     format_size,
     load_markers,
+    markers_by_titles,
     sanitize_filename,
     save_pages_as_pdf,
     split_pdf,
@@ -548,9 +549,15 @@ class MainWindow(QMainWindow):
         return extract_text_from_pages(path, pages, progress, cancelled)
 
     def process_extraction_folder(self):
-        if not self.active_filters:
-            QMessageBox.warning(self, "Erro", "Adicione filtros antes de processar uma pasta.")
+        selected = self.selected_markers()
+        if not selected:
+            QMessageBox.warning(
+                self,
+                "Aviso",
+                "Selecione ao menos um documento na lista antes de processar uma pasta.",
+            )
             return
+        selected_titles = [marker.title for marker in selected]
         in_dir = QFileDialog.getExistingDirectory(self, "Selecione a Pasta de Entrada")
         if not in_dir:
             return
@@ -565,10 +572,15 @@ class MainWindow(QMainWindow):
         def done(count):
             QMessageBox.information(self, "Processamento em Lote", f"Processo finalizado!\nDocumentos extraídos: {count}")
 
-        self._run_task("Processando Pasta...", self._worker_batch_extract, (pdfs, Path(out_dir), list(self.active_filters), self.case_insensitive.isChecked()), done)
+        self._run_task(
+            "Processando Pasta...",
+            self._worker_batch_extract,
+            (pdfs, Path(out_dir), selected_titles),
+            done,
+        )
 
     @staticmethod
-    def _worker_batch_extract(pdfs, out_dir, filters, case_insensitive, progress, cancelled):
+    def _worker_batch_extract(pdfs, out_dir, selected_titles, progress, cancelled):
         successes = 0
         total = len(pdfs)
         for index, path in enumerate(pdfs, 1):
@@ -577,7 +589,7 @@ class MainWindow(QMainWindow):
             progress(index, total, f"Processando {path.name}...")
             try:
                 markers, _ = load_markers(path)
-                docs = filter_markers(markers, filters, case_insensitive)
+                docs = markers_by_titles(markers, selected_titles)
                 if not docs:
                     continue
                 output = out_dir / f"{path.stem}_extraido.pdf"

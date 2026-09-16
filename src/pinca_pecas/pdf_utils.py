@@ -67,13 +67,30 @@ def load_markers(pdf_path: str | os.PathLike[str]) -> tuple[list[Marker], int]:
 
 
 def filter_markers(markers: Iterable[Marker], filters: Iterable[str], case_insensitive: bool) -> list[Marker]:
+    marker_list = list(markers)
     needles = [f.strip() for f in filters if f and f.strip()]
     if not needles:
-        return []
+        # Sem filtros, a lista operacional deve mostrar todos os marcadores.
+        # Os filtros apenas restringem a visualização; as checkboxes é que
+        # determinam quais peças serão efetivamente processadas.
+        return marker_list
     if case_insensitive:
         folded = [n.casefold() for n in needles]
-        return [m for m in markers if any(n in m.title.casefold() for n in folded)]
-    return [m for m in markers if any(n in m.title for n in needles)]
+        return [m for m in marker_list if any(n in m.title.casefold() for n in folded)]
+    return [m for m in marker_list if any(n in m.title for n in needles)]
+
+
+def markers_by_titles(markers: Iterable[Marker], titles: Iterable[str]) -> list[Marker]:
+    """Retorna, na ordem do PDF, os marcadores cujos títulos foram selecionados.
+
+    Esta função é usada no processamento em lote: as checkboxes marcadas no
+    PDF de referência definem quais tipos de documento devem ser pinçados nos
+    demais PDFs da pasta.
+    """
+    wanted = {title for title in titles if title}
+    if not wanted:
+        return []
+    return [marker for marker in markers if marker.title in wanted]
 
 
 def unique_pages(markers: Iterable[Marker]) -> list[int]:
