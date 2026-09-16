@@ -66,13 +66,32 @@ def load_markers(pdf_path: str | os.PathLike[str]) -> tuple[list[Marker], int]:
     return markers, total_pages
 
 
-def filter_markers(markers: Iterable[Marker], filters: Iterable[str], case_insensitive: bool) -> list[Marker]:
+def filter_markers(
+    markers: Iterable[Marker],
+    filters: Iterable[str],
+    case_insensitive: bool,
+    limit_count: int | None = None,
+    limit_position: str = "primeiros",
+) -> list[Marker]:
+    """Aplica os filtros na mesma ordem em que aparecem na interface.
+
+    O limitador por quantidade tem precedência: primeiro reduzimos a coleção
+    aos N primeiros/últimos documentos e somente depois aplicamos os filtros
+    textuais. Filtros textuais são alternativas entre si (OU), como no fluxo
+    do programa original: cada termo representa um tipo de peça que pode ser
+    incluído no resultado.
+    """
     marker_list = list(markers)
+
+    if limit_count is not None and limit_count > 0:
+        count = min(limit_count, len(marker_list))
+        if limit_position == "últimos":
+            marker_list = marker_list[-count:] if count else []
+        else:
+            marker_list = marker_list[:count]
+
     needles = [f.strip() for f in filters if f and f.strip()]
     if not needles:
-        # Sem filtros, a lista operacional deve mostrar todos os marcadores.
-        # Os filtros apenas restringem a visualização; as checkboxes é que
-        # determinam quais peças serão efetivamente processadas.
         return marker_list
     if case_insensitive:
         folded = [n.casefold() for n in needles]
@@ -221,46 +240,6 @@ def split_pdf(
             writer.write(stream)
         outputs.append(output)
     return outputs
-
-
-ACT_KEYWORDS = ("Despacho", "Decisão", "Sentença", "Ata de audiência", "Acórdão", "Voto")
-
-
-def _is_relevant_act(title: str) -> bool:
-    folded = title.casefold()
-    return any(keyword.casefold() in folded for keyword in ACT_KEYWORDS)
-
-
-def extract_recent_acts(
-    input_path: str | os.PathLike[str],
-    output_path: str | os.PathLike[str],
-    quantity: int,
-) -> tuple[bool, str]:
-    """Extrai do início do N-ésimo ato recente até o fim do PDF."""
-    if quantity <= 0:
-        raise ValueError("A quantidade de atos deve ser maior que zero.")
-
-    markers, total_pages = load_markers(input_path)
-    if not markers:
-        return False, "PDF não possui marcadores."
-
-    valid = [m for m in markers if 0 <= m.start_page < total_pages]
-    if not valid:
-        return False, "Nenhum marcador válido encontrado."
-
-    acts = [m for m in valid if _is_relevant_act(m.title)]
-    if not acts:
-        return False, "Nenhum ato relevante encontrado."
-
-    selected_acts = acts[-quantity:]
-    start_page = selected_acts[0].start_page
-    if start_page <= 0:
-        return False, "Ato inicial já está na primeira página."
-
-    pages = range(start_page, total_pages)
-    remaining_markers = [m for m in valid if m.start_page >= start_page]
-    save_pages_as_pdf(input_path, pages, output_path, remaining_markers)
-    return True, f"Extraído a partir da página {start_page + 1}."
 
 
 def sanitize_filename(title: str, max_length: int = 120) -> str:

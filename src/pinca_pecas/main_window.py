@@ -7,13 +7,11 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import Qt, QThreadPool
-from PySide6.QtGui import QAction, QCloseEvent, QIcon, QKeySequence, QShortcut
+from PySide6.QtGui import QCloseEvent, QIcon
 from PySide6.QtWidgets import (
-    QApplication,
     QButtonGroup,
     QCheckBox,
     QFileDialog,
-    QFormLayout,
     QFrame,
     QGroupBox,
     QHBoxLayout,
@@ -24,8 +22,9 @@ from PySide6.QtWidgets import (
     QPushButton,
     QRadioButton,
     QScrollArea,
-    QSizePolicy,
+    QStyle,
     QSpinBox,
+    QComboBox,
     QTabWidget,
     QTreeWidget,
     QTreeWidgetItem,
@@ -33,11 +32,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .dialogs import ASSET_DIR, AboutDialog, PreviewDialog, ProgressDialog, TextViewerDialog
+from .dialogs import ASSET_DIR, PreviewDialog, ProgressDialog, TextViewerDialog
 from .models import Marker
 from .platform_utils import list_pdf_files
 from .pdf_utils import (
-    extract_recent_acts,
     extract_text_from_pages,
     filter_markers,
     find_text_page,
@@ -56,6 +54,28 @@ MARKER_ROLE = Qt.ItemDataRole.UserRole
 
 
 class MarkerTree(QTreeWidget):
+    @staticmethod
+    def _toggle_item(item: QTreeWidgetItem):
+        state = Qt.CheckState.Unchecked if item.checkState(0) == Qt.CheckState.Checked else Qt.CheckState.Checked
+        item.setCheckState(0, state)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            pos = event.position().toPoint()
+            item = self.itemAt(pos)
+            index = self.indexAt(pos)
+            if item is not None and index.isValid():
+                # O próprio Qt já alterna o checkbox quando o indicador é clicado.
+                # Fora dele, fazemos o toggle manualmente para que clicar no texto
+                # ou em qualquer outra parte da linha também alterne o estado.
+                rect = self.visualRect(index)
+                indicator_width = self.style().pixelMetric(QStyle.PixelMetric.PM_IndicatorWidth)
+                spacing = self.style().pixelMetric(QStyle.PixelMetric.PM_CheckBoxLabelSpacing)
+                indicator_right = rect.left() + indicator_width + spacing + 4
+                if pos.x() > indicator_right:
+                    self._toggle_item(item)
+        super().mousePressEvent(event)
+
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
             selected = self.selectedItems()
@@ -89,37 +109,22 @@ class MainWindow(QMainWindow):
 
         self.split_pdf_path: str | None = None
         self.split_total_pages = 0
-        self.acts_pdf_path: str | None = None
-        self.acts_total_pages = 0
-
-        self._build_menu()
         self._build_ui()
-        self.statusBar().showMessage("Pronto")
 
     # ---------- estrutura visual ----------
-    def _build_menu(self):
-        menu = self.menuBar().addMenu("Ajuda")
-        about = QAction("Sobre o Pinça Peças", self)
-        about.triggered.connect(self.show_about)
-        menu.addAction(about)
-
     def _build_ui(self):
         central = QWidget()
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
-        layout.setContentsMargins(12, 12, 12, 12)
 
         self.tabs = QTabWidget()
         layout.addWidget(self.tabs)
         self.tab_extract = QWidget()
         self.tab_split = QWidget()
-        self.tab_acts = QWidget()
-        self.tabs.addTab(self.tab_extract, "Extração por Peças")
+        self.tabs.addTab(self.tab_extract, "Extração de Peças")
         self.tabs.addTab(self.tab_split, "Divisão por Páginas")
-        self.tabs.addTab(self.tab_acts, "Extração por Atos Recentes")
         self._build_extract_tab()
         self._build_split_tab()
-        self._build_acts_tab()
 
     def _build_extract_tab(self):
         root = QVBoxLayout(self.tab_extract)
@@ -140,6 +145,29 @@ class MainWindow(QMainWindow):
 
         filter_group = QGroupBox("2. Filtros")
         fl = QVBoxLayout(filter_group)
+
+        quantity_line = QHBoxLayout()
+        self.limit_documents = QCheckBox("Somente os")
+        self.limit_spin = QSpinBox()
+        self.limit_spin.setRange(1, 100000)
+        self.limit_spin.setValue(5)
+        self.limit_position = QComboBox()
+        self.limit_position.addItems(["primeiros", "últimos"])
+        quantity_line.addWidget(self.limit_documents)
+        quantity_line.addWidget(self.limit_spin)
+        quantity_line.addWidget(self.limit_position)
+        quantity_line.addWidget(QLabel("documentos"))
+        quantity_line.addStretch(1)
+        fl.addLayout(quantity_line)
+
+        self.limit_spin.setEnabled(False)
+        self.limit_position.setEnabled(False)
+        self.limit_documents.toggled.connect(self.limit_spin.setEnabled)
+        self.limit_documents.toggled.connect(self.limit_position.setEnabled)
+        self.limit_documents.toggled.connect(self.refresh_extract_results)
+        self.limit_spin.valueChanged.connect(self.refresh_extract_results)
+        self.limit_position.currentTextChanged.connect(self.refresh_extract_results)
+
         line = QHBoxLayout()
         self.filter_entry = QLineEdit()
         self.filter_entry.setPlaceholderText("Digite um filtro e pressione Enter")
@@ -196,6 +224,8 @@ class MainWindow(QMainWindow):
 
         self.marker_tree = MarkerTree()
         self.marker_tree.setHeaderLabels(["Documento"])
+        self.marker_tree.setRootIsDecorated(False)
+        self.marker_tree.setItemsExpandable(False)
         self.marker_tree.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
         self.marker_tree.itemDoubleClicked.connect(lambda item, col: self.preview_item(item))
         self.marker_tree.itemChanged.connect(lambda item, col: self.update_size_estimate())
@@ -245,15 +275,19 @@ class MainWindow(QMainWindow):
         root.addWidget(group)
 
         options = QGroupBox("2. Definir Opções de Divisão")
-        form = QFormLayout(options)
+        options_layout = QVBoxLayout(options)
+        split_row = QHBoxLayout()
+        split_row.addWidget(QLabel("Dividir a cada"))
         self.chunk_spin = QSpinBox()
         self.chunk_spin.setRange(1, 100000)
         self.chunk_spin.setValue(100)
         self.chunk_spin.valueChanged.connect(self.update_split_info)
+        split_row.addWidget(self.chunk_spin)
+        split_row.addWidget(QLabel("páginas."))
+        split_row.addStretch(1)
+        options_layout.addLayout(split_row)
         self.split_info = QLabel("Selecione um PDF para calcular a divisão.")
-        form.addRow("Dividir a cada", self.chunk_spin)
-        form.addRow("", QLabel("páginas."))
-        form.addRow(self.split_info)
+        options_layout.addWidget(self.split_info)
         root.addWidget(options)
 
         actions = QHBoxLayout()
@@ -267,47 +301,7 @@ class MainWindow(QMainWindow):
         root.addLayout(actions)
         root.addStretch(1)
 
-    def _build_acts_tab(self):
-        root = QVBoxLayout(self.tab_acts)
-        group = QGroupBox("1. Selecionar PDF do Processo")
-        row = QHBoxLayout(group)
-        btn = QPushButton("Abrir PDF")
-        btn.clicked.connect(self.open_pdf_for_acts)
-        self.acts_label = QLabel("Nenhum arquivo selecionado.")
-        row.addWidget(btn)
-        row.addWidget(self.acts_label, 1)
-        root.addWidget(group)
-
-        options = QGroupBox("2. Opções de Extração")
-        form = QFormLayout(options)
-        self.acts_spin = QSpinBox()
-        self.acts_spin.setRange(1, 100)
-        self.acts_spin.setValue(5)
-        line = QHBoxLayout()
-        line.addWidget(QLabel("Extrair os últimos"))
-        line.addWidget(self.acts_spin)
-        line.addWidget(QLabel("atos processuais."))
-        line.addStretch(1)
-        form.addRow(line)
-        info = QLabel("Atos incluem: Despacho, Decisão, Sentença, Ata, Acórdão, Voto.")
-        form.addRow(info)
-        root.addWidget(options)
-
-        actions = QHBoxLayout()
-        current_btn = QPushButton("Extrair Atos do PDF Atual")
-        folder_btn = QPushButton("Processar Pasta (Atos)...")
-        current_btn.clicked.connect(self.execute_recent_acts)
-        folder_btn.clicked.connect(self.process_acts_folder)
-        actions.addWidget(current_btn)
-        actions.addWidget(folder_btn)
-        actions.addStretch(1)
-        root.addLayout(actions)
-        root.addStretch(1)
-
     # ---------- genérico / tarefas ----------
-    def show_about(self):
-        AboutDialog(self).exec()
-
     def _error(self, title: str, text: str):
         QMessageBox.critical(self, title, text)
 
@@ -338,7 +332,7 @@ class MainWindow(QMainWindow):
     def _passthrough_worker(fn, *fn_args, progress, cancelled):
         return fn(*fn_args, progress=progress, cancelled=cancelled)
 
-    # ---------- extração por peças ----------
+    # ---------- extração de peças ----------
     def open_pdf_for_extraction(self):
         path, _ = QFileDialog.getOpenFileName(self, "Selecione um PDF", "", "Arquivos PDF (*.pdf)")
         if not path:
@@ -394,7 +388,14 @@ class MainWindow(QMainWindow):
     def refresh_extract_results(self):
         self.marker_tree.blockSignals(True)
         self.marker_tree.clear()
-        found = filter_markers(self.all_markers, self.active_filters, self.case_insensitive.isChecked())
+        limit_count = self.limit_spin.value() if self.limit_documents.isChecked() else None
+        found = filter_markers(
+            self.all_markers,
+            self.active_filters,
+            self.case_insensitive.isChecked(),
+            limit_count=limit_count,
+            limit_position=self.limit_position.currentText(),
+        )
         for marker in found:
             item = QTreeWidgetItem([marker.display_text])
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
@@ -444,6 +445,23 @@ class MainWindow(QMainWindow):
         dialog = QDialogList("Todos os Marcadores", [m.display_text for m in self.all_markers], self)
         dialog.exec()
 
+    def _apply_selection_from_marker(self, marker: Marker):
+        found_index = None
+        for i in range(self.marker_tree.topLevelItemCount()):
+            if self.marker_tree.topLevelItem(i).data(0, MARKER_ROLE) == marker:
+                found_index = i
+                break
+        if found_index is None:
+            QMessageBox.warning(self, "Aviso", "O marcador correspondente não está visível na lista (pode ter sido filtrado).")
+            return
+
+        self.marker_tree.blockSignals(True)
+        for i in range(found_index, self.marker_tree.topLevelItemCount()):
+            self.marker_tree.topLevelItem(i).setCheckState(0, Qt.CheckState.Checked)
+        self.marker_tree.blockSignals(False)
+        self.update_size_estimate()
+        QMessageBox.information(self, "Sucesso", f"Seleção aplicada a partir do documento '{marker.title}'.")
+
     def search_and_mark_from_content(self):
         if not self.current_pdf_path:
             QMessageBox.warning(self, "Erro de Leitura", "Não foi possível ler o PDF para iniciar a busca.")
@@ -451,6 +469,22 @@ class MainWindow(QMainWindow):
         query = self.content_entry.text().strip()
         if not query:
             QMessageBox.warning(self, "Aviso", "Por favor, insira um texto para buscar.")
+            return
+
+        # Índices/cabeçalhos costumam reproduzir os títulos de peças futuras. Se o
+        # texto pesquisado já identifica inequivocamente um marcador visível,
+        # preferimos esse marcador em vez de uma ocorrência anterior no índice.
+        folded_query = query.casefold()
+        visible_markers = [
+            self.marker_tree.topLevelItem(i).data(0, MARKER_ROLE)
+            for i in range(self.marker_tree.topLevelItemCount())
+        ]
+        title_match = next(
+            (m for m in visible_markers if isinstance(m, Marker) and folded_query in m.title.casefold()),
+            None,
+        )
+        if title_match is not None:
+            self._apply_selection_from_marker(title_match)
             return
 
         def done(page_index):
@@ -461,20 +495,7 @@ class MainWindow(QMainWindow):
             if marker is None:
                 QMessageBox.warning(self, "Aviso", f"O texto foi encontrado na página {page_index + 1}, mas esta página não corresponde a nenhum marcador na lista.")
                 return
-            found_index = None
-            for i in range(self.marker_tree.topLevelItemCount()):
-                if self.marker_tree.topLevelItem(i).data(0, MARKER_ROLE) == marker:
-                    found_index = i
-                    break
-            if found_index is None:
-                QMessageBox.warning(self, "Aviso", "O marcador correspondente não está visível na lista (pode ter sido filtrado).")
-                return
-            self.marker_tree.blockSignals(True)
-            for i in range(found_index, self.marker_tree.topLevelItemCount()):
-                self.marker_tree.topLevelItem(i).setCheckState(0, Qt.CheckState.Checked)
-            self.marker_tree.blockSignals(False)
-            self.update_size_estimate()
-            QMessageBox.information(self, "Sucesso", f"Seleção aplicada a partir do documento '{marker.title}'.")
+            self._apply_selection_from_marker(marker)
 
         self._run_task("Buscando Conteúdo...", self._worker_find_text, (self.current_pdf_path, query), done)
 
@@ -592,7 +613,7 @@ class MainWindow(QMainWindow):
         return successes
 
     def save_filters(self):
-        if not self.active_filters:
+        if not self.active_filters and not self.limit_documents.isChecked():
             QMessageBox.warning(self, "Aviso", "Não há filtros para salvar.")
             return
         path, _ = QFileDialog.getSaveFileName(self, "Salvar Filtros", "", "JSON files (*.json)")
@@ -600,8 +621,17 @@ class MainWindow(QMainWindow):
             return
         if not path.lower().endswith(".json"):
             path += ".json"
+        payload = {
+            "filters": self.active_filters,
+            "case_insensitive": self.case_insensitive.isChecked(),
+            "limit": {
+                "enabled": self.limit_documents.isChecked(),
+                "count": self.limit_spin.value(),
+                "position": self.limit_position.currentText(),
+            },
+        }
         try:
-            Path(path).write_text(json.dumps(self.active_filters, ensure_ascii=False, indent=2), encoding="utf-8")
+            Path(path).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
             QMessageBox.information(self, "Sucesso", f"Filtros salvos em: {path}")
         except Exception as exc:
             self._error("Erro", f"Erro ao salvar filtros: {exc}")
@@ -612,9 +642,29 @@ class MainWindow(QMainWindow):
             return
         try:
             data = json.loads(Path(path).read_text(encoding="utf-8"))
-            if not isinstance(data, list) or not all(isinstance(x, str) for x in data):
+            if isinstance(data, list):
+                # Compatibilidade com os arquivos de filtro das versões anteriores.
+                filters = data
+                case_insensitive = self.case_insensitive.isChecked()
+                limit = {}
+            elif isinstance(data, dict):
+                filters = data.get("filters", [])
+                case_insensitive = bool(data.get("case_insensitive", False))
+                limit = data.get("limit", {})
+                if not isinstance(limit, dict):
+                    raise ValueError("Formato de filtros inválido.")
+            else:
                 raise ValueError("Formato de filtros inválido.")
-            self.active_filters = list(dict.fromkeys(x.strip() for x in data if x.strip()))
+
+            if not isinstance(filters, list) or not all(isinstance(x, str) for x in filters):
+                raise ValueError("Formato de filtros inválido.")
+
+            self.active_filters = list(dict.fromkeys(x.strip() for x in filters if x.strip()))
+            self.case_insensitive.setChecked(case_insensitive)
+            self.limit_spin.setValue(max(1, int(limit.get("count", self.limit_spin.value()))))
+            position = str(limit.get("position", "primeiros"))
+            self.limit_position.setCurrentText(position if position in {"primeiros", "últimos"} else "primeiros")
+            self.limit_documents.setChecked(bool(limit.get("enabled", False)))
             self._rebuild_badges()
             self.refresh_extract_results()
             QMessageBox.information(self, "Sucesso", f"Filtros carregados de: {path}")
@@ -631,6 +681,9 @@ class MainWindow(QMainWindow):
         self.view_all_btn.setEnabled(False)
         self.filter_entry.clear()
         self.content_entry.clear()
+        self.limit_documents.setChecked(False)
+        self.limit_spin.setValue(5)
+        self.limit_position.setCurrentIndex(0)
         self._rebuild_badges()
         self.marker_tree.clear()
         self.update_size_estimate()
@@ -704,69 +757,6 @@ class MainWindow(QMainWindow):
             try:
                 outputs = split_pdf(path, out_dir, chunk, cancelled=cancelled)
                 total_created += len(outputs)
-            except Exception:
-                continue
-        return total_created
-
-    # ---------- atos recentes ----------
-    def open_pdf_for_acts(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Selecione um PDF", "", "Arquivos PDF (*.pdf)")
-        if not path:
-            return
-        try:
-            from pypdf import PdfReader
-            total = len(PdfReader(path).pages)
-            self.acts_pdf_path = path
-            self.acts_total_pages = total
-            self.acts_label.setText(f"{path} ({total} páginas)")
-        except Exception as exc:
-            self._error("Erro", f"Não foi possível abrir o arquivo.\nErro: {exc}")
-
-    def execute_recent_acts(self):
-        if not self.acts_pdf_path:
-            QMessageBox.warning(self, "Aviso", "Nenhum arquivo selecionado.")
-            return
-        source = Path(self.acts_pdf_path)
-        out_path = source.with_name(f"{source.stem}_atos_recentes.pdf")
-        try:
-            created, msg = extract_recent_acts(source, out_path, self.acts_spin.value())
-            if created:
-                QMessageBox.information(self, "Sucesso", f"PDF salvo com sucesso.\n{msg}\n\n{out_path}")
-            else:
-                QMessageBox.information(self, "Informação", f"Não foi necessário criar um novo arquivo.\n{msg}")
-        except Exception as exc:
-            self._error("Erro", str(exc))
-
-    def process_acts_folder(self):
-        in_dir = QFileDialog.getExistingDirectory(self, "Selecione a Pasta de Entrada")
-        if not in_dir:
-            return
-        out_dir = QFileDialog.getExistingDirectory(self, "Selecione a Pasta de Saída")
-        if not out_dir:
-            return
-        pdfs = list_pdf_files(in_dir)
-        if not pdfs:
-            QMessageBox.warning(self, "Aviso", "Nenhum PDF encontrado.")
-            return
-
-        def done(count):
-            QMessageBox.information(self, "Processamento Concluído", f"Novos arquivos criados: {count}")
-
-        self._run_task("Processando Pasta (Atos)...", self._worker_acts_folder, (pdfs, Path(out_dir), self.acts_spin.value()), done)
-
-    @staticmethod
-    def _worker_acts_folder(pdfs, out_dir, qty, progress, cancelled):
-        total_created = 0
-        total = len(pdfs)
-        for index, path in enumerate(pdfs, 1):
-            if cancelled():
-                raise InterruptedError
-            progress(index, total, f"Analisando {path.name}...")
-            out = out_dir / f"{path.stem}_atos_recentes.pdf"
-            try:
-                created, _ = extract_recent_acts(path, out, qty)
-                if created:
-                    total_created += 1
             except Exception:
                 continue
         return total_created

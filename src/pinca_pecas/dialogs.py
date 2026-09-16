@@ -6,7 +6,6 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
-    QDialogButtonBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -28,48 +27,6 @@ from .platform_utils import asset_path
 
 
 ASSET_DIR = asset_path("logo.png").parent
-
-
-class AboutDialog(QDialog):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("Sobre o Pinça Peças")
-        self.setModal(True)
-        self.setFixedWidth(420)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(10)
-
-        logo = QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
-        logo_path = ASSET_DIR / "logo.png"
-        if logo_path.exists():
-            pix = QPixmap(str(logo_path))
-            logo.setPixmap(pix.scaled(170, 170, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-        layout.addWidget(logo)
-
-        title = QLabel("Pinça Peças")
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        font = title.font()
-        font.setPointSize(max(font.pointSize() + 6, 18))
-        font.setBold(True)
-        title.setFont(font)
-        layout.addWidget(title)
-
-        author = QLabel("Desenvolvido por Hudson Queiroz")
-        author.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(author)
-
-        free = QLabel("Uso gratuito.")
-        free.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(free)
-
-        no_sale = QLabel("Proibido a comercialização.")
-        no_sale.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(no_sale)
-
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
-        buttons.accepted.connect(self.accept)
-        layout.addWidget(buttons)
 
 
 class ProgressDialog(QDialog):

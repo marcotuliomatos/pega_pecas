@@ -4,7 +4,6 @@ from pypdf import PdfWriter
 
 from pinca_pecas.models import Marker
 from pinca_pecas.pdf_utils import (
-    extract_recent_acts,
     filter_markers,
     load_markers,
     markers_by_titles,
@@ -44,16 +43,6 @@ def test_split(tmp_path: Path):
     assert len(outputs) == 3
 
 
-def test_recent_acts(tmp_path: Path):
-    src = tmp_path / "src.pdf"
-    make_pdf(src)
-    out = tmp_path / "acts.pdf"
-    created, message = extract_recent_acts(src, out, 1)
-    assert created
-    assert out.exists()
-    assert "página 7" in message
-
-
 def test_list_pdf_files_case_insensitive(tmp_path: Path):
     from pinca_pecas.platform_utils import list_pdf_files
 
@@ -86,3 +75,28 @@ def test_markers_by_titles_uses_checkbox_selection_as_batch_template():
     selected = markers_by_titles(markers, ["Despacho", "Sentença"])
 
     assert [marker.title for marker in selected] == ["Despacho", "Sentença"]
+
+
+def test_filter_markers_quantity_precedes_text_filters():
+    markers = [
+        Marker("Cabeçalho", 0, 0),
+        Marker("Procuração Autor", 1, 1),
+        Marker("Documento", 2, 2),
+        Marker("Procuração Réu", 3, 3),
+    ]
+
+    result = filter_markers(markers, ["Procuração"], True, limit_count=2, limit_position="primeiros")
+    assert [marker.title for marker in result] == ["Procuração Autor"]
+
+    result = filter_markers(markers, ["Procuração"], True, limit_count=2, limit_position="últimos")
+    assert [marker.title for marker in result] == ["Procuração Réu"]
+
+
+def test_text_filters_are_alternatives():
+    markers = [
+        Marker("Cabeçalho", 0, 0),
+        Marker("Procuração", 1, 1),
+        Marker("Sentença", 2, 2),
+    ]
+    result = filter_markers(markers, ["Cabe", "Sent"], True)
+    assert [marker.title for marker in result] == ["Cabeçalho", "Sentença"]
