@@ -164,6 +164,14 @@ HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 APP_LIB="$HERE/usr/lib/pega-pecas"
 
 # O AppImage contém a aplicação/Python, mas usa a pilha Qt6 do próprio sistema.
+# O wheel do PySide6 registra um qt.conf interno apontando para a instalação Qt
+# que veio dentro do próprio wheel. Como o AppImage remove deliberadamente essa
+# cópia de Qt e seus plugins, esse qt.conf não pode continuar ativo: ele faria
+# QLibraryInfo apontar para um diretório de plugins que não existe. Desativá-lo
+# faz QLibraryInfo refletir os caminhos compilados no Qt6 realmente carregado do
+# sistema; configure_native_qt_plugin_path() então restaura esses paths após o
+# hook do Nuitka.
+export PYSIDE_DISABLE_INTERNAL_QT_CONF=1
 # Não definimos QT_PLUGIN_PATH: o Qt do host conhece seu diretório nativo de
 # plugins e o aplicativo restaura esse caminho via QLibraryInfo antes de criar
 # o QApplication. Variáveis de tema já existentes no desktop são preservadas.
