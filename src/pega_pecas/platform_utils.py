@@ -69,6 +69,31 @@ def configure_native_qt_plugin_path() -> None:
     if paths:
         os.environ["QT_PLUGIN_PATH"] = os.pathsep.join(paths)
 
+    # O plugin PySide6 do Nuitka injeta código após o carregamento de QtCore
+    # que chama QCoreApplication.setLibraryPaths() e restringe a busca aos
+    # plugins empacotados. Portanto, no standalone, apenas definir
+    # QT_PLUGIN_PATH antes do import não basta: precisamos reaplicar os paths
+    # do host depois que QtCore (e o hook do Nuitka) terminou de inicializar,
+    # mas ainda antes da criação do QApplication.
+    try:
+        from PySide6.QtCore import QCoreApplication
+    except ImportError:
+        return
+
+    # Mantemos os caminhos do bundle primeiro. Isso evita que um plugin de
+    # plataforma do host (por exemplo xcb) substitua o plugin compatível que
+    # veio com o PySide6 empacotado. Os caminhos do sistema entram depois,
+    # permitindo encontrar styles/platformthemes ausentes no bundle (Breeze,
+    # integração KDE, qt6ct etc.).
+    runtime_paths = [str(path) for path in QCoreApplication.libraryPaths() if path]
+    seen_runtime = set(runtime_paths)
+    for value in paths:
+        if value not in seen_runtime:
+            runtime_paths.append(value)
+            seen_runtime.add(value)
+
+    QCoreApplication.setLibraryPaths(runtime_paths)
+
 
 def current_platform_name() -> str:
     if sys.platform.startswith("win"):
