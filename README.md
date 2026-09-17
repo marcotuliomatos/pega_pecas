@@ -170,7 +170,7 @@ scripts/build_appimage.sh
 Em x86_64, a saída segue o formato:
 
 ```text
-dist/Pega_Pecas-2.0.0-x86_64.AppImage
+dist/Pega_Pecas-1.0-x86_64.AppImage
 ```
 
 Em `aarch64`, o sufixo da arquitetura é `aarch64`.

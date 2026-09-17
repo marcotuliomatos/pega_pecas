@@ -11,7 +11,6 @@ from PySide6.QtGui import QCloseEvent, QIcon
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
-    QFileDialog,
     QFrame,
     QGroupBox,
     QHBoxLayout,
@@ -32,7 +31,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from . import __version__
 from .dialogs import ASSET_DIR, PreviewDialog, ProgressDialog, TextViewerDialog
+from .file_dialogs import RememberingFileDialogs
 from .models import Marker
 from .platform_utils import list_pdf_files
 from .pdf_utils import (
@@ -90,13 +91,14 @@ class MarkerTree(QTreeWidget):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Pega Peças v 2.0")
+        self.setWindowTitle(f"Pega Peças v{__version__}")
         self.resize(980, 820)
         self.setMinimumSize(850, 700)
         icon_path = ASSET_DIR / "logo.png"
         if icon_path.exists():
             self.setWindowIcon(QIcon(str(icon_path)))
 
+        self.file_dialogs = RememberingFileDialogs()
         self.thread_pool = QThreadPool.globalInstance()
         self.active_worker: TaskWorker | None = None
         self.progress_dialog: ProgressDialog | None = None
@@ -334,7 +336,9 @@ class MainWindow(QMainWindow):
 
     # ---------- extração de peças ----------
     def open_pdf_for_extraction(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Selecione um PDF", "", "Arquivos PDF (*.pdf)")
+        path = self.file_dialogs.open_file(
+            self, "Selecione um PDF", "extract/open_pdf", "Arquivos PDF (*.pdf)"
+        )
         if not path:
             return
         try:
@@ -513,7 +517,13 @@ class MainWindow(QMainWindow):
             return
         try:
             if self.radio_single.isChecked():
-                path, _ = QFileDialog.getSaveFileName(self, "Salvar PDF", "", "Arquivos PDF (*.pdf)")
+                path = self.file_dialogs.save_file(
+                    self,
+                    "Salvar PDF",
+                    "extract/save_pdf",
+                    "Arquivos PDF (*.pdf)",
+                    default_suffix="pdf",
+                )
                 if not path:
                     return
                 if not path.lower().endswith(".pdf"):
@@ -521,7 +531,9 @@ class MainWindow(QMainWindow):
                 save_pages_as_pdf(self.current_pdf_path, unique_pages(docs), path, docs)
                 QMessageBox.information(self, "Sucesso", f"PDF salvo em:\n{path}")
             else:
-                out_dir = QFileDialog.getExistingDirectory(self, "Selecione a pasta para salvar")
+                out_dir = self.file_dialogs.existing_directory(
+                    self, "Selecione a pasta para salvar", "extract/save_pdf"
+                )
                 if not out_dir:
                     return
                 successes = failures = 0
@@ -571,10 +583,14 @@ class MainWindow(QMainWindow):
             )
             return
         selected_titles = [marker.title for marker in selected]
-        in_dir = QFileDialog.getExistingDirectory(self, "Selecione a Pasta de Entrada")
+        in_dir = self.file_dialogs.existing_directory(
+            self, "Selecione a Pasta de Entrada", "extract/batch_input"
+        )
         if not in_dir:
             return
-        out_dir = QFileDialog.getExistingDirectory(self, "Selecione a Pasta de Saída")
+        out_dir = self.file_dialogs.existing_directory(
+            self, "Selecione a Pasta de Saída", "extract/batch_output"
+        )
         if not out_dir:
             return
         pdfs = list_pdf_files(in_dir)
@@ -616,7 +632,13 @@ class MainWindow(QMainWindow):
         if not self.active_filters and not self.limit_documents.isChecked():
             QMessageBox.warning(self, "Aviso", "Não há filtros para salvar.")
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Salvar Filtros", "", "JSON files (*.json)")
+        path = self.file_dialogs.save_file(
+            self,
+            "Salvar Filtros",
+            "filters/save",
+            "Arquivos JSON (*.json)",
+            default_suffix="json",
+        )
         if not path:
             return
         if not path.lower().endswith(".json"):
@@ -637,7 +659,9 @@ class MainWindow(QMainWindow):
             self._error("Erro", f"Erro ao salvar filtros: {exc}")
 
     def load_filters(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Carregar Filtros", "", "JSON files (*.json)")
+        path = self.file_dialogs.open_file(
+            self, "Carregar Filtros", "filters/load", "Arquivos JSON (*.json)"
+        )
         if not path:
             return
         try:
@@ -690,7 +714,9 @@ class MainWindow(QMainWindow):
 
     # ---------- divisão ----------
     def open_pdf_for_split(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Selecione um PDF", "", "Arquivos PDF (*.pdf)")
+        path = self.file_dialogs.open_file(
+            self, "Selecione um PDF", "split/open_pdf", "Arquivos PDF (*.pdf)"
+        )
         if not path:
             return
         try:
@@ -715,7 +741,9 @@ class MainWindow(QMainWindow):
         if not self.split_pdf_path:
             QMessageBox.warning(self, "Aviso", "Nenhum arquivo selecionado.")
             return
-        out_dir = QFileDialog.getExistingDirectory(self, "Selecione a pasta para salvar")
+        out_dir = self.file_dialogs.existing_directory(
+            self, "Selecione a pasta para salvar", "split/save_pdf"
+        )
         if not out_dir:
             return
         chunk = self.chunk_spin.value()
@@ -730,10 +758,14 @@ class MainWindow(QMainWindow):
         return split_pdf(path, out_dir, chunk, progress, cancelled)
 
     def process_split_folder(self):
-        in_dir = QFileDialog.getExistingDirectory(self, "Selecione a Pasta de Entrada")
+        in_dir = self.file_dialogs.existing_directory(
+            self, "Selecione a Pasta de Entrada", "split/batch_input"
+        )
         if not in_dir:
             return
-        out_dir = QFileDialog.getExistingDirectory(self, "Selecione a Pasta de Saída")
+        out_dir = self.file_dialogs.existing_directory(
+            self, "Selecione a Pasta de Saída", "split/batch_output"
+        )
         if not out_dir:
             return
         pdfs = list_pdf_files(in_dir)

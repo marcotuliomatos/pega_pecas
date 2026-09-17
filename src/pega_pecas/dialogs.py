@@ -6,7 +6,6 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
-    QFileDialog,
     QHBoxLayout,
     QLabel,
     QMessageBox,
@@ -23,6 +22,7 @@ try:
 except Exception:  # pragma: no cover - ambiente sem PyMuPDF
     fitz = None
 
+from .file_dialogs import RememberingFileDialogs
 from .platform_utils import asset_path
 
 
@@ -74,6 +74,7 @@ class TextViewerDialog(QDialog):
     def __init__(self, text_content: str, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Texto Extraído")
+        self.file_dialogs = RememberingFileDialogs()
         self.resize(800, 600)
         layout = QVBoxLayout(self)
         self.editor = QPlainTextEdit()
@@ -90,7 +91,13 @@ class TextViewerDialog(QDialog):
         layout.addLayout(buttons)
 
     def save_text(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Salvar como .txt", "", "Arquivos de Texto (*.txt)")
+        path = self.file_dialogs.save_file(
+            self,
+            "Salvar como .txt",
+            "extract/save_text",
+            "Arquivos de Texto (*.txt)",
+            default_suffix="txt",
+        )
         if not path:
             return
         if not path.lower().endswith(".txt"):
