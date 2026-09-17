@@ -12,7 +12,7 @@ if errorlevel 1 goto :error
 %PYTHON% scripts\build_executable.py
 if errorlevel 1 goto :error
 echo.
-echo Build concluido em dist\Pinca_Pecas\Pinca_Pecas.exe
+echo Build concluido em dist\Pega_Pecas\Pega_Pecas.exe
 exit /b 0
 :error
 echo.

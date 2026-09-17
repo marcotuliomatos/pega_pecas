@@ -16,7 +16,7 @@ def main() -> int:
     from .main_window import MainWindow
 
     app = QApplication(sys.argv)
-    app.setApplicationName("Pinça Peças")
+    app.setApplicationName("Pega Peças")
     app.setOrganizationName("Hudson Queiroz")
     window = MainWindow()
     window.show()

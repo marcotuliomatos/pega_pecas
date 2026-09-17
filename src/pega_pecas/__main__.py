@@ -1,4 +1,4 @@
-"""Permite iniciar o aplicativo com ``python -m pinca_pecas``."""
+"""Permite iniciar o aplicativo com ``python -m pega_pecas``."""
 
 from .app import main
 

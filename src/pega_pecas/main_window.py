@@ -90,7 +90,7 @@ class MarkerTree(QTreeWidget):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Pinça Peças v 2.0")
+        self.setWindowTitle("Pega Peças v 2.0")
         self.resize(980, 820)
         self.setMinimumSize(850, 700)
         icon_path = ASSET_DIR / "logo.png"

@@ -15,7 +15,7 @@ def asset_path(filename: str) -> Path:
     # também pode existir dependendo da versão/configuração do bootloader.
     bundle_root = getattr(sys, "_MEIPASS", None)
     if bundle_root:
-        bundled_asset = Path(bundle_root) / "pinca_pecas" / "assets" / filename
+        bundled_asset = Path(bundle_root) / "pega_pecas" / "assets" / filename
         if bundled_asset.exists():
             return bundled_asset
 

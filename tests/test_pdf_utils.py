@@ -2,8 +2,8 @@ from pathlib import Path
 
 from pypdf import PdfWriter
 
-from pinca_pecas.models import Marker
-from pinca_pecas.pdf_utils import (
+from pega_pecas.models import Marker
+from pega_pecas.pdf_utils import (
     filter_markers,
     load_markers,
     markers_by_titles,
@@ -44,7 +44,7 @@ def test_split(tmp_path: Path):
 
 
 def test_list_pdf_files_case_insensitive(tmp_path: Path):
-    from pinca_pecas.platform_utils import list_pdf_files
+    from pega_pecas.platform_utils import list_pdf_files
 
     (tmp_path / "a.pdf").write_bytes(b"")
     (tmp_path / "B.PDF").write_bytes(b"")

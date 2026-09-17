@@ -10,8 +10,8 @@ if [[ "$(uname -s)" != "Linux" ]]; then
 fi
 
 PYTHON="${PYTHON:-python3}"
-APP_NAME="Pinca_Pecas"
-DESKTOP_ID="pinca-pecas"
+APP_NAME="Pega_Pecas"
+DESKTOP_ID="pega-pecas"
 APPIMAGETOOL_VERSION="${APPIMAGETOOL_VERSION:-1.9.0}"
 
 case "$(uname -m)" in
@@ -41,10 +41,10 @@ BUILD_ROOT="${APPIMAGE_BUILD_DIR:-$ROOT_DIR/build/appimage}"
 APPDIR="$BUILD_ROOT/${APP_NAME}.AppDir"
 TOOLS_DIR="${APPIMAGE_TOOLS_DIR:-$ROOT_DIR/.cache/appimage-tools}"
 OUTPUT_DIR="${APPIMAGE_OUTPUT_DIR:-$ROOT_DIR/dist}"
-OUTPUT_FILE="$OUTPUT_DIR/Pinca_Pecas-${VERSION}-${ARCH}.AppImage"
+OUTPUT_FILE="$OUTPUT_DIR/Pega_Pecas-${VERSION}-${ARCH}.AppImage"
 PYINSTALLER_DIR="$ROOT_DIR/dist/$APP_NAME"
 PYINSTALLER_BIN="$PYINSTALLER_DIR/$APP_NAME"
-ICON_SOURCE="$ROOT_DIR/src/pinca_pecas/assets/logo.png"
+ICON_SOURCE="$ROOT_DIR/src/pega_pecas/assets/logo.png"
 BUILD_VENV="${APPIMAGE_BUILD_VENV:-$ROOT_DIR/build/appimage-venv}"
 VENV_PYTHON="$BUILD_VENV/bin/python"
 
@@ -117,7 +117,7 @@ cp "$ICON_SOURCE" "$APPDIR/usr/share/icons/hicolor/1024x1024/apps/$DESKTOP_ID.pn
 cat > "$APPDIR/$DESKTOP_ID.desktop" <<EOF_DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Pinça Peças
+Name=Pega Peças
 Comment=Extração, divisão e processamento de peças em PDFs
 Exec=$APP_NAME
 Icon=$DESKTOP_ID
@@ -139,7 +139,7 @@ HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # desktop do usuário. O PyInstaller configura os caminhos internos do Qt.
 export XDG_DATA_DIRS="$HERE/usr/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
 
-exec "$HERE/usr/bin/Pinca_Pecas" "$@"
+exec "$HERE/usr/bin/Pega_Pecas" "$@"
 EOF_APPRUN
 chmod +x "$APPDIR/AppRun"
 

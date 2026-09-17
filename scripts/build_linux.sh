@@ -5,4 +5,4 @@ PYTHON="${PYTHON:-python3}"
 "$PYTHON" -m pip install -e '.[build]'
 "$PYTHON" scripts/build_executable.py
 echo
-echo "Build concluído em dist/Pinca_Pecas/Pinca_Pecas"
+echo "Build concluído em dist/Pega_Pecas/Pega_Pecas"

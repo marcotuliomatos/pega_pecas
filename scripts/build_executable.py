@@ -39,7 +39,7 @@ def bootstrap_build_environment(root: Path, missing: list[str]) -> int:
     """
     platform_name = "windows" if sys.platform.startswith("win") else "linux"
     default_venv = root / "build" / f"{platform_name}-venv"
-    venv_dir = Path(os.environ.get("PINCA_PECAS_BUILD_VENV", default_venv))
+    venv_dir = Path(os.environ.get("PEGA_PECAS_BUILD_VENV", default_venv))
     venv_python = build_venv_python(venv_dir)
 
     print(
@@ -80,7 +80,7 @@ def bootstrap_build_environment(root: Path, missing: list[str]) -> int:
         return result
 
     env = os.environ.copy()
-    env["PINCA_PECAS_BUILD_BOOTSTRAPPED"] = "1"
+    env["PEGA_PECAS_BUILD_BOOTSTRAPPED"] = "1"
     return subprocess.call(
         [str(venv_python), str(Path(__file__).resolve())],
         cwd=root,
@@ -93,7 +93,7 @@ def main() -> int:
 
     missing = missing_build_dependencies()
     if missing:
-        if os.environ.get("PINCA_PECAS_BUILD_BOOTSTRAPPED") == "1":
+        if os.environ.get("PEGA_PECAS_BUILD_BOOTSTRAPPED") == "1":
             print(
                 "Erro: ainda faltam dependências no ambiente de build: "
                 + ", ".join(missing),
@@ -103,7 +103,7 @@ def main() -> int:
         return bootstrap_build_environment(root, missing)
 
     src = root / "src"
-    package = src / "pinca_pecas"
+    package = src / "pega_pecas"
     assets = package / "assets"
     entrypoint = root / "scripts" / "pyinstaller_entry.py"
 
@@ -115,11 +115,11 @@ def main() -> int:
         "--clean",
         "--windowed",
         "--name",
-        "Pinca_Pecas",
+        "Pega_Pecas",
         "--paths",
         str(src),
         "--add-data",
-        f"{assets}{os.pathsep}pinca_pecas/assets",
+        f"{assets}{os.pathsep}pega_pecas/assets",
     ]
 
     if sys.platform.startswith("win"):
@@ -129,7 +129,7 @@ def main() -> int:
 
     command.append(str(entrypoint))
 
-    print(f"Gerando Pinça Peças para {sys.platform}...")
+    print(f"Gerando Pega Peças para {sys.platform}...")
     return subprocess.call(command, cwd=root)
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-import pinca_pecas.platform_utils as platform_utils
+import pega_pecas.platform_utils as platform_utils
 
 
 def test_native_qt_plugin_path_preserves_existing_and_adds_system(monkeypatch, tmp_path: Path):

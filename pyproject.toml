@@ -3,7 +3,7 @@ requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "pinca-pecas"
+name = "pega-pecas"
 version = "2.0.0"
 description = "Aplicação desktop PySide6 para extração, divisão e processamento de peças em PDFs."
 readme = "README.md"
@@ -26,7 +26,7 @@ build = [
 ]
 
 [project.gui-scripts]
-pinca-pecas = "pinca_pecas.app:main"
+pega-pecas = "pega_pecas.app:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
@@ -36,7 +36,7 @@ include-package-data = true
 where = ["src"]
 
 [tool.setuptools.package-data]
-pinca_pecas = ["assets/*.png", "assets/*.ico"]
+pega_pecas = ["assets/*.png", "assets/*.ico"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
