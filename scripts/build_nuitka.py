@@ -6,8 +6,12 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 usado no build Linux de baseline Qt 6.2
+    import tomli as tomllib
 
 
 BUILD_IMPORTS = {

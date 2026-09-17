@@ -93,19 +93,31 @@ jobs:
       - name: Obter código
         uses: actions/checkout@v7
 
-      - name: Configurar Python
+      # PySide6 6.2.4 é a baseline Linux deliberada. O AppImage descarta as
+      # libQt6 do wheel e usa o Qt6 do host; compilar os bindings contra uma
+      # versão antiga permite executá-los com Qt6 mais novo graças à
+      # compatibilidade binária para frente do Qt dentro da major 6.
+      - name: Configurar Python da baseline Qt 6.2
         uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.10"
           cache: pip
           cache-dependency-path: pyproject.toml
 
-      - name: Instalar ferramentas do sistema
+      - name: Instalar ferramentas e Qt6 de validação
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang desktop-file-utils
+          sudo apt-get install -y clang desktop-file-utils patchelf qt6-base-dev binutils
           clang --version
+          patchelf --version
+
+      - name: Instalar dependências de build Linux
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r scripts/requirements-appimage.txt
+          python -c "import PySide6; print('PySide6 baseline:', PySide6.__version__)"
 
       - name: Construir AppImage
         env:
@@ -116,13 +128,37 @@ jobs:
           chmod +x scripts/build_appimage.sh scripts/build_linux.sh
           scripts/build_appimage.sh
 
-      - name: Validar AppImage
+      - name: Validar AppImage e uso do Qt6 do host
         shell: bash
         run: |
           set -euo pipefail
-          test -f "dist/Pega_Pecas-${VERSION}-x86_64.AppImage"
-          chmod +x "dist/Pega_Pecas-${VERSION}-x86_64.AppImage"
-          ls -lh "dist/Pega_Pecas-${VERSION}-x86_64.AppImage"
+          image="dist/Pega_Pecas-${VERSION}-x86_64.AppImage"
+          test -f "$image"
+          chmod +x "$image"
+          ls -lh "$image"
+
+          rm -rf squashfs-root
+          "$image" --appimage-extract >/dev/null
+          app_lib="squashfs-root/usr/lib/pega-pecas"
+
+          if find "$app_lib" -maxdepth 1 -type f -name 'libQt6*.so*' -print -quit | grep -q .; then
+            echo "Erro: o AppImage ainda contém libQt6." >&2
+            exit 1
+          fi
+          test ! -d "$app_lib/PySide6/qt-plugins"
+
+          # Ubuntu 22.04 fornece Qt 6.2.x. Se os bindings não resolverem
+          # contra o Qt do runner, o artefato não é publicado.
+          ldd "$app_lib/PySide6/QtCore.so" | tee /tmp/pega-qtcore-ldd.txt
+          ! grep -q '=> not found' /tmp/pega-qtcore-ldd.txt
+          grep -q 'libQt6Core.so.6 => /' /tmp/pega-qtcore-ldd.txt
+
+          # DT_RUNPATH não é herdado por dependências transitivas. Isto evita
+          # que libs privadas do Python no AppImage contaminem plugins KDE/Qt
+          # carregados do host.
+          readelf -d "$app_lib/Pega_Pecas" | grep -q '(RUNPATH)'
+          ! readelf -d "$app_lib/Pega_Pecas" | grep -q '(RPATH)'
+          rm -rf squashfs-root
 
       - name: Guardar artefato do workflow
         uses: actions/upload-artifact@v7

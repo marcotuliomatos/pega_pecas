@@ -31,7 +31,10 @@ esac
 
 VERSION="$($PYTHON - <<'PY'
 from pathlib import Path
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
 
 with Path("pyproject.toml").open("rb") as fp:
     print(tomllib.load(fp)["project"]["version"])
@@ -66,6 +69,9 @@ require_command chmod
 require_command rm
 require_command ln
 require_command mv
+require_command find
+require_command patchelf
+require_command ldd
 
 if [[ "${SKIP_NUITKA_BUILD:-0}" != "1" ]]; then
     log "Gerando bundle Linux standalone com Nuitka"
@@ -93,9 +99,43 @@ mkdir -p \
     "$APPDIR/usr/share/applications" \
     "$APPDIR/usr/share/icons/hicolor/1024x1024/apps"
 
-# Mantém a distribuição standalone do Nuitka intacta. Bibliotecas e extensões
-# nativas permanecem ao lado do executável, exatamente como o Nuitka gerou.
+# Copiamos o standalone do Nuitka, mas o AppImage Linux usa deliberadamente
+# o Qt6 do sistema. Isso mantém o Qt e os plugins de estilo na mesma pilha ABI
+# do desktop (Breeze, Oxygen, Kvantum etc.) em vez de misturar Qt empacotado
+# com plugins binários do host.
 cp -a "$NUITKA_DIR/." "$APPDIR/usr/lib/$DESKTOP_ID/"
+APP_LIB="$APPDIR/usr/lib/$DESKTOP_ID"
+
+log "Removendo Qt6 empacotado pelo Nuitka"
+rm -f "$APP_LIB"/libQt6*.so*
+rm -rf "$APP_LIB/PySide6/qt-plugins"
+# ICU entra no standalone apenas como dependência do Qt6 empacotado. Depois de
+# remover esse Qt, deixá-lo no AppImage só aumenta tamanho e risco de conflito.
+rm -f "$APP_LIB"/libicu*.so*
+
+log "Isolando bibliotecas privadas do AppImage"
+# Nuitka gera DT_RPATH. RPATH é herdado por dependências transitivas e faria
+# bibliotecas privadas do bundle (por exemplo liblzma usada pelo Python)
+# sombrearem dependências de plugins Qt/KDE do host. Regravar o mesmo caminho
+# com patchelf converte-o em DT_RUNPATH, que vale apenas para dependências
+# diretas e evita contaminar a pilha Qt do sistema.
+while IFS= read -r -d '' elf_file; do
+    if rpath="$(patchelf --print-rpath "$elf_file" 2>/dev/null)"; then
+        if [[ -n "$rpath" ]]; then
+            patchelf --set-rpath "$rpath" "$elf_file"
+        fi
+    fi
+done < <(find "$APP_LIB" -type f -print0)
+
+if find "$APP_LIB" -maxdepth 1 -type f -name 'libQt6*.so*' -print -quit | grep -q .; then
+    echo "Erro: ainda existem bibliotecas Qt6 dentro do AppImage." >&2
+    exit 1
+fi
+if [[ -d "$APP_LIB/PySide6/qt-plugins" ]]; then
+    echo "Erro: ainda existem plugins Qt6 empacotados dentro do AppImage." >&2
+    exit 1
+fi
+
 ln -sfn "../lib/$DESKTOP_ID/$APP_NAME" "$APPDIR/usr/bin/$APP_NAME"
 
 cp "$ICON_SOURCE" "$APPDIR/$DESKTOP_ID.png"
@@ -121,34 +161,34 @@ cat > "$APPDIR/AppRun" <<'EOF_APPRUN'
 #!/usr/bin/env bash
 set -e
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+APP_LIB="$HERE/usr/lib/pega-pecas"
 
-# Preserva o ambiente do desktop e torna os plugins Qt6 do host visíveis.
-# O bundle standalone continua contendo seus próprios plugins essenciais; estes
-# diretórios adicionais permitem carregar estilos do sistema, como Breeze.
+# O AppImage contém a aplicação/Python, mas usa a pilha Qt6 do próprio sistema.
+# Não definimos QT_PLUGIN_PATH: o Qt do host conhece seu diretório nativo de
+# plugins e o aplicativo restaura esse caminho via QLibraryInfo antes de criar
+# o QApplication. Variáveis de tema já existentes no desktop são preservadas.
 export XDG_DATA_DIRS="$HERE/usr/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
 
-qt_system_plugins=()
-for candidate in \
-    /usr/lib/qt6/plugins \
-    /usr/lib64/qt6/plugins \
-    /usr/local/lib/qt6/plugins \
-    /usr/local/lib64/qt6/plugins \
-    /usr/lib/x86_64-linux-gnu/qt6/plugins \
-    /usr/lib/aarch64-linux-gnu/qt6/plugins \
-    /usr/lib/arm-linux-gnueabihf/qt6/plugins
-do
-    if [[ -d "$candidate" ]]; then
-        qt_system_plugins+=("$candidate")
-    fi
-done
+# Falha de forma explícita quando a distribuição não fornece o Qt6 necessário,
+# em vez de produzir um erro obscuro do loader. O release Linux é construído
+# contra Qt/PySide 6.2.4 para aceitar Qt6 6.2 ou posterior do host.
+missing="$(
+    for module in \
+        "$APP_LIB/PySide6/QtCore.so" \
+        "$APP_LIB/PySide6/QtGui.so" \
+        "$APP_LIB/PySide6/QtWidgets.so"
+    do
+        ldd "$module" 2>/dev/null | awk '/=> not found/ { print $1 }'
+    done | sort -u
+)"
 
-if (( ${#qt_system_plugins[@]} )); then
-    system_qt_plugin_path="$(IFS=:; echo "${qt_system_plugins[*]}")"
-    if [[ -n "${QT_PLUGIN_PATH:-}" ]]; then
-        export QT_PLUGIN_PATH="$QT_PLUGIN_PATH:$system_qt_plugin_path"
-    else
-        export QT_PLUGIN_PATH="$system_qt_plugin_path"
-    fi
+if [[ -n "$missing" ]]; then
+    echo "Erro: faltam bibliotecas necessárias para executar o Pega Peças:" >&2
+    echo "$missing" >&2
+    echo >&2
+    echo "Este AppImage usa o Qt 6 do sistema para respeitar o tema nativo." >&2
+    echo "Instale Qt 6.2 ou posterior (Core, Gui e Widgets) pela sua distribuição." >&2
+    exit 1
 fi
 
 exec "$HERE/usr/bin/Pega_Pecas" "$@"

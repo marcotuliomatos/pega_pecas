@@ -32,67 +32,44 @@ def list_pdf_files(directory: str | os.PathLike[str]) -> list[Path]:
 
 
 def configure_native_qt_plugin_path() -> None:
-    """Permite que o Qt6 use plugins/estilos nativos instalados no Linux.
+    """Usa exclusivamente os plugins pertencentes ao Qt6 do host no Linux.
 
-    Preservamos qualquer caminho de plugins já configurado pelo bundle/ambiente
-    e acrescentamos diretórios usuais do Qt6 do sistema, onde estilos como o
-    Breeze são instalados.
-
-    Em Windows/macOS nada é alterado: o Qt usa seus mecanismos nativos.
+    O AppImage Linux não leva libQt6 nem plugins Qt próprios. Depois de QtCore
+    ser carregado, consultamos QLibraryInfo do próprio Qt do sistema e
+    restauramos o diretório de plugins nativo que o hook do Nuitka substitui.
+    Assim estilo e platform theme pertencem à mesma instalação Qt do desktop.
     """
     if not sys.platform.startswith("linux"):
         return
 
-    paths = [
-        value
-        for value in os.environ.get("QT_PLUGIN_PATH", "").split(os.pathsep)
-        if value
-    ]
-
-    system_candidates = (
-        Path("/usr/lib/qt6/plugins"),
-        Path("/usr/lib64/qt6/plugins"),
-        Path("/usr/local/lib/qt6/plugins"),
-        Path("/usr/local/lib64/qt6/plugins"),
-        Path("/usr/lib/x86_64-linux-gnu/qt6/plugins"),
-        Path("/usr/lib/aarch64-linux-gnu/qt6/plugins"),
-        Path("/usr/lib/arm-linux-gnueabihf/qt6/plugins"),
-    )
-
-    seen = set(paths)
-    for candidate in system_candidates:
-        value = str(candidate)
-        if candidate.is_dir() and value not in seen:
-            paths.append(value)
-            seen.add(value)
-
-    if paths:
-        os.environ["QT_PLUGIN_PATH"] = os.pathsep.join(paths)
-
-    # O plugin PySide6 do Nuitka injeta código após o carregamento de QtCore
-    # que chama QCoreApplication.setLibraryPaths() e restringe a busca aos
-    # plugins empacotados. Portanto, no standalone, apenas definir
-    # QT_PLUGIN_PATH antes do import não basta: precisamos reaplicar os paths
-    # do host depois que QtCore (e o hook do Nuitka) terminou de inicializar,
-    # mas ainda antes da criação do QApplication.
     try:
-        from PySide6.QtCore import QCoreApplication
+        from PySide6.QtCore import QCoreApplication, QLibraryInfo
     except ImportError:
         return
 
-    # Mantemos os caminhos do bundle primeiro. Isso evita que um plugin de
-    # plataforma do host (por exemplo xcb) substitua o plugin compatível que
-    # veio com o PySide6 empacotado. Os caminhos do sistema entram depois,
-    # permitindo encontrar styles/platformthemes ausentes no bundle (Breeze,
-    # integração KDE, qt6ct etc.).
-    runtime_paths = [str(path) for path in QCoreApplication.libraryPaths() if path]
-    seen_runtime = set(runtime_paths)
-    for value in paths:
-        if value not in seen_runtime:
-            runtime_paths.append(value)
-            seen_runtime.add(value)
+    paths: list[str] = []
+    seen: set[str] = set()
 
-    QCoreApplication.setLibraryPaths(runtime_paths)
+    # Honra caminhos explicitamente fornecidos pelo ambiente do usuário.
+    for value in os.environ.get("QT_PLUGIN_PATH", "").split(os.pathsep):
+        if value and value not in seen:
+            paths.append(value)
+            seen.add(value)
+
+    # QLibraryInfo vem do libQt6Core.so.6 do host, portanto este é o diretório
+    # correto para aquela distribuição, sem listas de /usr/lib hard-coded.
+    library_path_enum = getattr(QLibraryInfo, "LibraryPath", None)
+    if library_path_enum is not None:
+        plugins_key = library_path_enum.PluginsPath
+    else:  # compatibilidade com bindings Qt6 mais antigos
+        plugins_key = QLibraryInfo.PluginsPath
+
+    system_plugins = QLibraryInfo.path(plugins_key)
+    if system_plugins and system_plugins not in seen:
+        paths.append(system_plugins)
+
+    if paths:
+        QCoreApplication.setLibraryPaths(paths)
 
 
 def current_platform_name() -> str:
