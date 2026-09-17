@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT_DIR"
 
 if [[ "$(uname -s)" != "Linux" ]]; then
@@ -42,11 +43,9 @@ APPDIR="$BUILD_ROOT/${APP_NAME}.AppDir"
 TOOLS_DIR="${APPIMAGE_TOOLS_DIR:-$ROOT_DIR/.cache/appimage-tools}"
 OUTPUT_DIR="${APPIMAGE_OUTPUT_DIR:-$ROOT_DIR/dist}"
 OUTPUT_FILE="$OUTPUT_DIR/Pega_Pecas-${VERSION}-${ARCH}.AppImage"
-PYINSTALLER_DIR="$ROOT_DIR/dist/$APP_NAME"
-PYINSTALLER_BIN="$PYINSTALLER_DIR/$APP_NAME"
+NUITKA_DIR="$ROOT_DIR/dist/$APP_NAME"
+NUITKA_BIN="$NUITKA_DIR/$APP_NAME"
 ICON_SOURCE="$ROOT_DIR/src/pega_pecas/assets/logo.png"
-BUILD_VENV="${APPIMAGE_BUILD_VENV:-$ROOT_DIR/build/appimage-venv}"
-VENV_PYTHON="$BUILD_VENV/bin/python"
 
 log() {
     printf '\n==> %s\n' "$*"
@@ -68,28 +67,16 @@ require_command rm
 require_command ln
 require_command mv
 
-if [[ "${SKIP_PYINSTALLER_BUILD:-0}" != "1" ]]; then
-    if [[ ! -x "$VENV_PYTHON" ]]; then
-        log "Criando ambiente virtual de build"
-        if ! "$PYTHON" -m venv "$BUILD_VENV"; then
-            echo "Erro: não foi possível criar o ambiente virtual em: $BUILD_VENV" >&2
-            echo "Verifique se o módulo venv está disponível para $PYTHON." >&2
-            exit 1
-        fi
-    fi
-
-    log "Instalando dependências no ambiente virtual de build"
-    "$VENV_PYTHON" -m pip install -e "${ROOT_DIR}[build]"
-
-    log "Gerando bundle Linux com PyInstaller"
-    "$VENV_PYTHON" "$ROOT_DIR/scripts/build_executable.py"
+if [[ "${SKIP_NUITKA_BUILD:-0}" != "1" ]]; then
+    log "Gerando bundle Linux standalone com Nuitka"
+    "$PYTHON" "$ROOT_DIR/scripts/build_nuitka.py"
 else
-    log "Pulando PyInstaller porque SKIP_PYINSTALLER_BUILD=1"
+    log "Pulando Nuitka porque SKIP_NUITKA_BUILD=1"
 fi
 
-if [[ ! -x "$PYINSTALLER_BIN" ]]; then
-    echo "Erro: bundle PyInstaller não encontrado em: $PYINSTALLER_BIN" >&2
-    echo "Execute scripts/build_linux.sh ou remova SKIP_PYINSTALLER_BUILD=1." >&2
+if [[ ! -x "$NUITKA_BIN" ]]; then
+    echo "Erro: bundle standalone do Nuitka não encontrado em: $NUITKA_BIN" >&2
+    echo "Execute scripts/build_linux.sh ou remova SKIP_NUITKA_BUILD=1." >&2
     exit 1
 fi
 
@@ -106,9 +93,9 @@ mkdir -p \
     "$APPDIR/usr/share/applications" \
     "$APPDIR/usr/share/icons/hicolor/1024x1024/apps"
 
-# Mantém o diretório onedir do PyInstaller intacto. O bootloader resolve o
-# diretório _internal em relação ao executável, então não movemos seus arquivos.
-cp -a "$PYINSTALLER_DIR/." "$APPDIR/usr/lib/$DESKTOP_ID/"
+# Mantém a distribuição standalone do Nuitka intacta. Bibliotecas e extensões
+# nativas permanecem ao lado do executável, exatamente como o Nuitka gerou.
+cp -a "$NUITKA_DIR/." "$APPDIR/usr/lib/$DESKTOP_ID/"
 ln -sfn "../lib/$DESKTOP_ID/$APP_NAME" "$APPDIR/usr/bin/$APP_NAME"
 
 cp "$ICON_SOURCE" "$APPDIR/$DESKTOP_ID.png"
@@ -135,9 +122,34 @@ cat > "$APPDIR/AppRun" <<'EOF_APPRUN'
 set -e
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
-# Acrescenta apenas os dados do próprio AppImage e preserva as variáveis do
-# desktop do usuário. O PyInstaller configura os caminhos internos do Qt.
+# Preserva o ambiente do desktop e torna os plugins Qt6 do host visíveis.
+# O bundle standalone continua contendo seus próprios plugins essenciais; estes
+# diretórios adicionais permitem carregar estilos do sistema, como Breeze.
 export XDG_DATA_DIRS="$HERE/usr/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+
+qt_system_plugins=()
+for candidate in \
+    /usr/lib/qt6/plugins \
+    /usr/lib64/qt6/plugins \
+    /usr/local/lib/qt6/plugins \
+    /usr/local/lib64/qt6/plugins \
+    /usr/lib/x86_64-linux-gnu/qt6/plugins \
+    /usr/lib/aarch64-linux-gnu/qt6/plugins \
+    /usr/lib/arm-linux-gnueabihf/qt6/plugins
+do
+    if [[ -d "$candidate" ]]; then
+        qt_system_plugins+=("$candidate")
+    fi
+done
+
+if (( ${#qt_system_plugins[@]} )); then
+    system_qt_plugin_path="$(IFS=:; echo "${qt_system_plugins[*]}")"
+    if [[ -n "${QT_PLUGIN_PATH:-}" ]]; then
+        export QT_PLUGIN_PATH="$QT_PLUGIN_PATH:$system_qt_plugin_path"
+    else
+        export QT_PLUGIN_PATH="$system_qt_plugin_path"
+    fi
+fi
 
 exec "$HERE/usr/bin/Pega_Pecas" "$@"
 EOF_APPRUN

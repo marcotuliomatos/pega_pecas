@@ -7,9 +7,9 @@ from .platform_utils import configure_native_qt_plugin_path
 
 
 def main() -> int:
-    # O PyInstaller configura primeiro os plugins Qt empacotados. No Linux,
-    # acrescentamos os plugins Qt6 do sistema antes de importar/criar a GUI,
-    # permitindo que o Qt encontre estilos nativos como Breeze quando compatíveis.
+    # No Linux, acrescentamos os plugins Qt6 do sistema antes de importar/criar
+    # a GUI. O bundle standalone mantém seus plugins essenciais, enquanto estilos
+    # nativos do host, como Breeze, continuam disponíveis quando compatíveis.
     configure_native_qt_plugin_path()
 
     from PySide6.QtWidgets import QApplication

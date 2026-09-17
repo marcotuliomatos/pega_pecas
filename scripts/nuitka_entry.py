@@ -1,4 +1,4 @@
-"""Entry point mínimo usado apenas pelo PyInstaller."""
+"""Entry point mínimo usado para os builds standalone do Nuitka."""
 
 from pega_pecas.app import main
 

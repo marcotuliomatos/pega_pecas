@@ -36,10 +36,10 @@ pega_pecas/
 ├── README.md
 ├── scripts/
 │   ├── build_appimage.sh
-│   ├── build_executable.py
+│   ├── build_nuitka.py
 │   ├── build_linux.sh
 │   ├── build_windows.bat
-│   ├── pyinstaller_entry.py
+│   ├── nuitka_entry.py
 │   ├── run.bat
 │   ├── run.sh
 │   └── run_dev.py
@@ -59,7 +59,8 @@ pega_pecas/
 │           └── logo.ico
 └── tests/
     ├── test_pdf_utils.py
-    └── test_platform_utils.py
+    ├── test_platform_utils.py
+    └── test_version.py
 ```
 
 ## Requisitos
@@ -121,7 +122,7 @@ python -m pytest
 
 ## Build portátil para Windows
 
-O executável Windows deve ser construído no Windows. O projeto usa PyInstaller em modo `onedir`, portanto o resultado é portátil e não exige instalação no computador de destino.
+O executável Windows deve ser construído no Windows. O projeto usa **Nuitka em modo standalone**, portanto o resultado é uma pasta portátil e não exige instalação do Python no computador de destino.
 
 Execute a partir da raiz do projeto:
 
@@ -132,20 +133,27 @@ scripts\build_windows.bat
 Ou diretamente:
 
 ```bat
-python scripts\build_executable.py
+python scripts\build_nuitka.py
 ```
 
-O build cria/reutiliza um ambiente virtual de build quando necessário, evitando depender das bibliotecas instaladas no Python global.
+O script cria/reutiliza um ambiente virtual de build quando necessário e instala nele o Nuitka e as dependências do projeto. O Nuitka precisa de um compilador C; no Windows, Visual Studio 2022 Build Tools/MSVC é a opção recomendada para builds de produção.
 
 Saída esperada:
 
 ```text
 dist\Pega_Pecas\
 ├── Pega_Pecas.exe
-└── _internal\
+└── ... dependências do bundle standalone ...
 ```
 
 Para distribuir no Windows, compacte e entregue a pasta `dist\Pega_Pecas\` inteira. O usuário só precisa extrair o arquivo e executar `Pega_Pecas.exe`.
+
+Argumentos adicionais do Nuitka podem ser informados pela variável `PEGA_PECAS_NUITKA_ARGS`. Exemplo:
+
+```bat
+set PEGA_PECAS_NUITKA_ARGS=--msvc=latest
+scripts\build_windows.bat
+```
 
 ## Build Linux
 
@@ -158,6 +166,8 @@ Saída esperada:
 ```text
 dist/Pega_Pecas/Pega_Pecas
 ```
+
+O build Linux também usa Nuitka standalone.
 
 ## Build AppImage
 
@@ -177,18 +187,19 @@ Em `aarch64`, o sufixo da arquitetura é `aarch64`.
 
 O script:
 
-- cria/reutiliza um venv isolado de build;
-- gera o bundle `onedir` com PyInstaller;
+- gera/reutiliza o bundle standalone do Nuitka;
 - monta um `AppDir`;
 - gera o `.desktop`, `AppRun` e ícone;
+- preserva os plugins Qt incluídos no bundle;
+- acrescenta os diretórios Qt6 do sistema a `QT_PLUGIN_PATH`, permitindo carregar estilos do host como Breeze quando compatíveis;
 - usa `appimagetool` do `PATH`, o caminho informado por `APPIMAGETOOL` ou uma cópia baixada para o cache do projeto;
 - aceita `APPIMAGE_RUNTIME_FILE` para builds offline;
-- aceita `SKIP_PYINSTALLER_BUILD=1` para reutilizar um bundle já existente.
+- aceita `SKIP_NUITKA_BUILD=1` para reutilizar um bundle já existente.
 
 Por exemplo:
 
 ```bash
-SKIP_PYINSTALLER_BUILD=1 scripts/build_appimage.sh
+SKIP_NUITKA_BUILD=1 scripts/build_appimage.sh
 ```
 
 ## Aparência nativa do Qt
@@ -201,7 +212,7 @@ No AppImage, os plugins empacotados continuam disponíveis como fallback e os di
 
 Caminhos são manipulados com `pathlib`. A descoberta de PDFs trata a extensão sem diferenciar maiúsculas de minúsculas, portanto nomes como `processo.pdf`, `PROCESSO.PDF` e `Processo.Pdf` são aceitos tanto no Windows quanto no Linux.
 
-Os recursos gráficos ficam dentro do pacote `pega_pecas`, funcionando em instalação editável, `site-packages` e bundles do PyInstaller.
+Os recursos gráficos ficam dentro do pacote `pega_pecas`, funcionando em instalação editável, `site-packages` e bundles standalone do Nuitka.
 
 ## Observação sobre o programa original
 

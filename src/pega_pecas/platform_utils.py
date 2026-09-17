@@ -6,18 +6,16 @@ from pathlib import Path
 
 
 def asset_path(filename: str) -> Path:
-    """Retorna um recurso do aplicativo em modo fonte ou empacotado pelo PyInstaller."""
+    """Retorna um recurso em modo fonte, instalado ou bundle standalone."""
     package_asset = Path(__file__).resolve().parent / "assets" / filename
     if package_asset.exists():
         return package_asset
 
-    # PyInstaller one-file extrai os dados para _MEIPASS. Em one-dir esse caminho
-    # também pode existir dependendo da versão/configuração do bootloader.
-    bundle_root = getattr(sys, "_MEIPASS", None)
-    if bundle_root:
-        bundled_asset = Path(bundle_root) / "pega_pecas" / "assets" / filename
-        if bundled_asset.exists():
-            return bundled_asset
+    # Em builds standalone, os dados do pacote ficam ao lado do executável.
+    executable_dir = Path(sys.executable).resolve().parent
+    bundled_asset = executable_dir / "pega_pecas" / "assets" / filename
+    if bundled_asset.exists():
+        return bundled_asset
 
     return package_asset
 
@@ -36,8 +34,7 @@ def list_pdf_files(directory: str | os.PathLike[str]) -> list[Path]:
 def configure_native_qt_plugin_path() -> None:
     """Permite que o Qt6 use plugins/estilos nativos instalados no Linux.
 
-    O runtime hook do PyInstaller para PySide6 define QT_PLUGIN_PATH para os
-    plugins empacotados. Preservamos esse caminho (ele continua com prioridade)
+    Preservamos qualquer caminho de plugins já configurado pelo bundle/ambiente
     e acrescentamos diretórios usuais do Qt6 do sistema, onde estilos como o
     Breeze são instalados.
 
