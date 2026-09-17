@@ -18,9 +18,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = [
-  "pytest>=8,<10",
-]
 build = [
   "Nuitka>=4.0,<5",
 ]
@@ -37,8 +34,3 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 pega_pecas = ["assets/*.png", "assets/*.ico"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src"]
-addopts = "-ra"

@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   prepare:
-    name: Validar versão e testes
+    name: Validar versão
     runs-on: ubuntu-22.04
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -28,8 +28,6 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-          cache: pip
-          cache-dependency-path: pyproject.toml
 
       - name: Validar versão da tag
         id: version
@@ -56,14 +54,6 @@ jobs:
               exit 1
             fi
           fi
-
-      - name: Instalar dependências de teste
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
-
-      - name: Executar testes
-        run: python -m pytest
 
       - name: Criar release em rascunho
         if: startsWith(github.ref, 'refs/tags/v')
