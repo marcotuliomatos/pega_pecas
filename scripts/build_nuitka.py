@@ -103,6 +103,65 @@ def project_version(root: Path) -> str:
         return str(tomllib.load(fp)["project"]["version"])
 
 
+def find_windows_clang_cl() -> Path | None:
+    """Localiza o clang-cl x64 instalado pelo Visual Studio."""
+    override = os.environ.get("PEGA_PECAS_CLANG_CL", "").strip()
+    if override:
+        candidate = Path(override)
+        if candidate.is_file():
+            return candidate
+        print(
+            f"Erro: PEGA_PECAS_CLANG_CL aponta para um arquivo inexistente: {candidate}",
+            file=sys.stderr,
+        )
+        return None
+
+    current = shutil.which("clang-cl")
+    if current:
+        return Path(current)
+
+    candidates: list[Path] = []
+    seen_roots: set[str] = set()
+    for env_name in ("ProgramFiles", "ProgramFiles(x86)"):
+        value = os.environ.get(env_name)
+        if not value:
+            continue
+        vs_root = Path(value) / "Microsoft Visual Studio"
+        key = str(vs_root).casefold()
+        if key in seen_roots or not vs_root.is_dir():
+            continue
+        seen_roots.add(key)
+        candidates.extend(
+            vs_root.glob("*/*/VC/Tools/Llvm/x64/bin/clang-cl.exe")
+        )
+
+    if not candidates:
+        return None
+
+    # Visual Studio 18/17 etc.: preferimos a instalação de versão mais alta.
+    return max(candidates, key=lambda path: str(path).casefold())
+
+
+def configure_windows_clang(env: dict[str, str]) -> Path | None:
+    clang_cl = find_windows_clang_cl()
+    if clang_cl is None:
+        print(
+            "Erro: clang-cl x64 não encontrado. Instale 'C++ Clang tools for Windows' "
+            "pelo Visual Studio Installer ou defina PEGA_PECAS_CLANG_CL.",
+            file=sys.stderr,
+        )
+        return None
+
+    clang_bin = str(clang_cl.parent)
+    current_path = env.get("PATH", "")
+    path_parts = [part for part in current_path.split(os.pathsep) if part]
+    if clang_bin.casefold() not in {part.casefold() for part in path_parts}:
+        env["PATH"] = clang_bin + (os.pathsep + current_path if current_path else "")
+
+    print(f"Usando clang-cl: {clang_cl}")
+    return clang_cl
+
+
 def locate_standalone_dir(build_dir: Path, expected_executable: str) -> Path | None:
     candidates = sorted(path for path in build_dir.glob("*.dist") if path.is_dir())
     for candidate in candidates:
@@ -184,6 +243,11 @@ def main() -> int:
         icon = assets / "logo.ico"
         command.extend(
             [
+                # MSVC esgota o heap ao compilar a unidade C gigantesca gerada
+                # para pymupdf.mupdf. clang-cl concluiu o mesmo build; mantemos
+                # LTO desligado no Windows para reduzir pressão de memória.
+                "--clang",
+                "--lto=no",
                 "--windows-console-mode=disable",
                 "--company-name=Hudson Queiroz",
                 "--product-name=Pega Peças",
@@ -203,6 +267,9 @@ def main() -> int:
     command.append(str(entrypoint))
 
     env = os.environ.copy()
+    if is_windows and configure_windows_clang(env) is None:
+        return 1
+
     existing_pythonpath = env.get("PYTHONPATH")
     env["PYTHONPATH"] = str(src) + (
         os.pathsep + existing_pythonpath if existing_pythonpath else ""
