@@ -175,6 +175,11 @@ def main() -> int:
         "--assume-yes-for-downloads",
     ]
 
+    if not is_windows:
+        # No Linux, Clang consome substancialmente menos memória que GCC
+        # neste bundle (PySide6 + PyMuPDF) e evita OOM durante o backend C.
+        command.append("--clang")
+
     if is_windows:
         icon = assets / "logo.ico"
         command.extend(
