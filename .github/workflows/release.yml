@@ -1,0 +1,225 @@
+name: Build e Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Validar versão e testes
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v7
+
+      - name: Configurar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Validar versão da tag
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(python - <<'PY'
+          import tomllib
+          from pathlib import Path
+
+          with Path("pyproject.toml").open("rb") as fp:
+              print(tomllib.load(fp)["project"]["version"])
+          PY
+          )"
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Versão do projeto: $version"
+
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            expected="v${version}"
+            if [[ "$GITHUB_REF_NAME" != "$expected" ]]; then
+              echo "Erro: a tag '$GITHUB_REF_NAME' não corresponde à versão '$version'." >&2
+              echo "Esperado: $expected" >&2
+              exit 1
+            fi
+          fi
+
+      - name: Instalar dependências de teste
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Executar testes
+        run: python -m pytest
+
+      - name: Criar release em rascunho
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME já existe; ela será reutilizada."
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --draft \
+              --verify-tag \
+              --generate-notes \
+              --title "Pega Peças $GITHUB_REF_NAME"
+          fi
+
+  linux:
+    name: AppImage Linux x86_64
+    needs: prepare
+    runs-on: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v7
+
+      - name: Configurar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Instalar ferramentas do sistema
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang desktop-file-utils
+          clang --version
+
+      - name: Construir AppImage
+        env:
+          PYTHON: python
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x scripts/build_appimage.sh scripts/build_linux.sh
+          scripts/build_appimage.sh
+
+      - name: Validar AppImage
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "dist/Pega_Pecas-${VERSION}-x86_64.AppImage"
+          chmod +x "dist/Pega_Pecas-${VERSION}-x86_64.AppImage"
+          ls -lh "dist/Pega_Pecas-${VERSION}-x86_64.AppImage"
+
+      - name: Guardar artefato do workflow
+        uses: actions/upload-artifact@v7
+        with:
+          name: Pega_Pecas-${{ needs.prepare.outputs.version }}-Linux-x86_64
+          path: dist/Pega_Pecas-${{ needs.prepare.outputs.version }}-x86_64.AppImage
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Anexar AppImage à release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release upload "$GITHUB_REF_NAME" \
+            "dist/Pega_Pecas-${VERSION}-x86_64.AppImage" \
+            --clobber
+
+  windows:
+    name: Windows x64 portátil
+    needs: prepare
+    runs-on: windows-2025
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v7
+
+      - name: Configurar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Mostrar LLVM disponível no runner
+        shell: pwsh
+        run: |
+          $clang = Get-Command clang-cl.exe -ErrorAction SilentlyContinue
+          if ($clang) {
+            & $clang.Source --version
+          } else {
+            Write-Host "clang-cl não está no PATH; build_nuitka.py tentará localizá-lo no Visual Studio."
+          }
+
+      - name: Construir Windows standalone com Nuitka
+        shell: pwsh
+        run: python scripts/build_nuitka.py
+
+      - name: Empacotar portátil Windows
+        shell: pwsh
+        run: |
+          $exe = "dist\Pega_Pecas\Pega_Pecas.exe"
+          if (-not (Test-Path $exe)) {
+            throw "Executável não encontrado: $exe"
+          }
+
+          $zip = "dist\Pega_Pecas-$env:VERSION-Windows-x64.zip"
+          if (Test-Path $zip) {
+            Remove-Item $zip -Force
+          }
+          Compress-Archive -Path "dist\Pega_Pecas" -DestinationPath $zip -CompressionLevel Optimal
+          Get-Item $zip | Format-List FullName, Length
+
+      - name: Guardar artefato do workflow
+        uses: actions/upload-artifact@v7
+        with:
+          name: Pega_Pecas-${{ needs.prepare.outputs.version }}-Windows-x64
+          path: dist/Pega_Pecas-${{ needs.prepare.outputs.version }}-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Anexar ZIP Windows à release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release upload "${{ github.ref_name }}" `
+            "dist\Pega_Pecas-$env:VERSION-Windows-x64.zip" `
+            --clobber
+
+  publish:
+    name: Publicar release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - prepare
+      - linux
+      - windows
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Publicar rascunho somente após os dois builds concluírem
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false
