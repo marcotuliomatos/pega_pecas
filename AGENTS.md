@@ -20,7 +20,8 @@ Instruções para agentes de programação (vibe coding, IDEs assistidas por IA 
 - Pacote Python: `pega_pecas`, sob `src/pega_pecas/`.
 - Base dos nomes dos executáveis: `Pega_Pecas` (Windows: `Pega_Pecas.exe`).
 - ID desktop: `pega-pecas`.
-- Versão conhecida ao final do histórico de alterações: `1.0`. Na interface, `Pega Peças v1.0`, sem espaço entre `v` e o número. A versão futura deve ser obtida dos metadados, não fixada em vários pontos.
+- **Versionamento semântico (SemVer).** O agente desenvolvedor deve avaliar o impacto de cada alteração e ajustar a versão em `pyproject.toml` quando necessário, sem exigir um pedido separado do mantenedor. Use `MAJOR.MINOR.PATCH`: incremente `MAJOR` para mudanças incompatíveis com contratos públicos, `MINOR` para novas funcionalidades compatíveis e `PATCH` para correções de bugs compatíveis. Para um conjunto de mudanças, aplique o maior impacto e zere os componentes à direita do componente incrementado. Alterações exclusivamente documentais ou internas sem efeito no comportamento distribuído podem manter a versão.
+- A interface deve exibir `Pega Peças v<versão>`, com a versão obtida dos metadados do projeto.
 - Idioma da interface e comunicação com o mantenedor: português brasileiro. Preserve acentos, nomes e terminologia jurídica.
 - Autor/organização já usados nos metadados e nas configurações Qt: `Hudson Queiroz`. Preserve esses identificadores; mudanças podem afetar as configurações persistentes do usuário.
 
@@ -199,7 +200,7 @@ git tag -a v1.0 -m "Pega Peças v1.0"
 git push origin v1.0
 ```
 
-Exemplo apenas para uma tag ainda inexistente, com a versão correspondente e autorização explícita para publicar. Não recrie tags publicadas nem faça push/force-push/release automaticamente. Não altere versões por conta própria. Se uma release já existir e o workflow usar `--clobber`, tenha cuidado: a substituição de assets de uma release publicada não equivale a publicar atomicamente um novo rascunho.
+Exemplo apenas para uma tag ainda inexistente, com a versão correspondente e autorização explícita para publicar. Não recrie tags publicadas nem faça push/force-push/release automaticamente. Se uma release já existir e o workflow usar `--clobber`, tenha cuidado: a substituição de assets de uma release publicada não equivale a publicar atomicamente um novo rascunho.
 
 ## 8. Diagnóstico e validação prática (sem testes unitários)
 
