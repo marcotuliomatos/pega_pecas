@@ -7,7 +7,7 @@ Instruções para agentes de programação (vibe coding, IDEs assistidas por IA 
 - **Zero testes unitários.** Não crie `tests/`, testes de unidade, mocks, fixtures, infraestrutura de testes, dependências de `pytest`/`pytest-qt` ou etapas de execução desses testes no CI. Eles foram removidos por decisão expressa do mantenedor. Não os reintroduza sob outro nome. A validação deve ser prática, sobre o programa e os artefatos reais.
 - **Aparência nativa do sistema.** Use Qt Widgets e o estilo escolhido pelo usuário no ambiente desktop. Não force Fusion, Breeze ou qualquer outro estilo; não implemente temas próprios, QSS, paletas, fontes ou cores artificiais para imitar o sistema. Não substitua controles nativos sem necessidade funcional.
 - **Linux: um único AppImage executável, utilizando o Qt 6 e os plugins do sistema.** O requisito é respeitar qualquer tema Qt instalado, não apenas Breeze. Não empacote um tema específico como solução. Não volte a misturar um Qt privado com plugins binários do host.
-- **Nuitka e Clang.** Use Nuitka em modo standalone, Clang no Linux e clang-cl no Windows com LTO desabilitado. PyInstaller foi descartado; não o reintroduza, nem como fallback.
+- **Windows x64:** distribua o launcher que baixa e verifica o WinPython no primeiro uso e reutiliza a instalação local. O processamento de PDFs permanece em Python.
 - **Nada de caminhos de instalação do host hard-coded.** Descubra caminhos com APIs apropriadas, variáveis de ambiente, ferramentas do sistema e caminhos relativos ao projeto ou ao próprio pacote. Não suponha uma distribuição, usuário, letra de unidade, versão do Visual Studio ou localização do Qt. Um caminho interno controlado pelo projeto, relativo à raiz/AppDir, é diferente de um caminho absoluto do sistema.
 - Preserve compatibilidade Windows/Linux, nomes, recursos existentes e comportamento da aplicação. Não faça refatorações extensas, alterações de UX, troca de dependências, renomeações ou mudanças de arquitetura não solicitadas.
 - Todos os scripts `.sh` e `.bat` devem ficar em `scripts/`. A raiz do projeto é calculada a partir da localização dos scripts, não do diretório corrente do terminal.
@@ -24,13 +24,13 @@ Instruções para agentes de programação (vibe coding, IDEs assistidas por IA 
 - Idioma da interface e comunicação com o mantenedor: português brasileiro. Preserve acentos, nomes e terminologia jurídica.
 - Autor/organização já usados nos metadados e nas configurações Qt: `Hudson Queiroz`. Preserve esses identificadores; mudanças podem afetar as configurações persistentes do usuário.
 
-O projeto é uma aplicação desktop para selecionar, extrair, visualizar e dividir peças de documentos PDF, especialmente PDFs com marcadores de processos judiciais. É uma reimplementação em Python/PySide6 do antigo **Pinça Peças v2.0**, cujo executável Windows compilado com Nuitka foi usado como referência. Não se dispõe do código-fonte original; não afirme que comportamentos inferidos são comprovadamente idênticos aos do original.
+O projeto é uma aplicação desktop para selecionar, extrair, visualizar e dividir peças de documentos PDF, especialmente PDFs com marcadores de processos judiciais. É uma reimplementação em Python/PySide6 do antigo **Pinça Peças v2.0**, cujo executável Windows foi usado como referência. Não se dispõe do código-fonte original; não afirme que comportamentos inferidos são comprovadamente idênticos aos do original.
 
 O processamento é local. Não introduza serviços externos, telemetria, envio de documentos, dependências de rede em tempo de execução ou OCR sem solicitação. PDFs judiciais e seus textos podem conter dados pessoais e sigilosos; não os exponha em logs, commits ou serviços externos.
 
 ## 3. Estrutura e responsabilidades
 
-Estrutura esperada segundo os patches entregues até o `0016`. Confira o checkout real antes de editar: o repositório pode ter evoluído e o README pode ter conteúdo próprio do mantenedor.
+Estrutura do projeto na versão 1.1.0. Confira o checkout real antes de editar: o repositório pode ter evoluído e o README pode ter conteúdo próprio do mantenedor.
 
 ```text
 pega_pecas/
@@ -47,8 +47,8 @@ pega_pecas/
 │   ├── run_dev.py
 │   ├── build_linux.sh
 │   ├── build_windows.bat
-│   ├── build_nuitka.py
-│   ├── nuitka_entry.py
+│   ├── build_windows.py
+│   ├── windows/
 │   ├── build_appimage.sh
 │   └── requirements-appimage.txt
 └── src/
@@ -80,7 +80,7 @@ pega_pecas/
 | `pdf_utils.py` | Leitura de bookmarks, seleção/filtros, escrita e divisão de PDFs, busca e extração de texto, nomes de saída. |
 | `platform_utils.py` | Particularidades do SO, recursos, descoberta de PDFs e configuração de caminhos de plugins Qt. |
 | `workers.py` | `TaskWorker`, `QRunnable`, sinais Qt, progresso e cancelamento cooperativo. |
-| `scripts/build_nuitka.py` | Orquestra build standalone, ambiente virtual, compilador, metadados e normalização da saída. |
+| `scripts/build_windows.py` e `scripts/windows/` | Geram o wheel e o incorporam ao launcher C# para Windows. |
 | `scripts/build_appimage.sh` | Montagem do AppDir, retirada do Qt privado, AppRun, metadados desktop e geração do AppImage. |
 | `.github/workflows/release.yml` | Builds nativos em runners Linux/Windows, artefatos e publicação por tag. |
 
@@ -146,7 +146,7 @@ Mantenha processamento demorado fora da thread da GUI quando aplicável. Preserv
 
 ## 5. Desenvolvimento local
 
-Use ambiente virtual quando não estiver usando dependências fornecidas pelo sistema. Não instale pacotes no Python global à força nem contorne PEP 668 com `--break-system-packages`. Para o desenvolvimento normal, confira a versão Python e as dependências em `pyproject.toml`; o último estado conhecido declara Python >= 3.11, PySide6 >= 6.8 e < 7, pypdf >= 5 e < 7 e PyMuPDF >= 1.24 e < 2. Nuitka >= 4 e < 5 é extra de build, não requisito de uso do código-fonte.
+Use ambiente virtual quando não estiver usando dependências fornecidas pelo sistema. Não instale pacotes no Python global à força nem contorne PEP 668 com `--break-system-packages`. Para o desenvolvimento normal, confira a versão Python e as dependências em `pyproject.toml`; o último estado conhecido declara Python >= 3.11, PySide6 >= 6.8 e < 7, pypdf >= 5 e < 7 e PyMuPDF >= 1.24 e < 2.
 
 Linux, a partir da raiz:
 
@@ -171,72 +171,26 @@ O comando instalado `pega-pecas`, `python scripts/run_dev.py` e os launchers em 
 
 ## 6. Empacotamento — regras e comandos
 
-### Nuitka
+### Linux x86_64
 
-O build é nativo em cada SO, com `--mode=standalone`, `--enable-plugin=pyside6` e inclusão dos dados do pacote `pega_pecas`. O entry point de build é `scripts/nuitka_entry.py`. O script Python centraliza a lógica; os `.sh` e `.bat` são launchers.
+Execute `scripts/build_appimage.sh` ou `scripts/build_linux.sh` com uv disponível. O AppImage inclui Python relocável, as bindings PySide6/Shiboken, as dependências PDF e a aplicação. O AppRun define `PYSIDE_DISABLE_INTERNAL_QT_CONF=1` para usar o Qt 6 e os plugins do sistema. Preserve a seleção de tema, Wayland/X11 e os caminhos explícitos do usuário. Valide a janela com o artefato real ao alterar o empacotamento.
 
-```bash
-# Linux: bundle intermediário
-scripts/build_linux.sh
-# Linux: artefato de distribuição
-scripts/build_appimage.sh
-```
+A baseline do AppImage usa Python 3.10 e PySide6 6.2.4. Consulte `scripts/requirements-appimage.txt` para essa distribuição e `pyproject.toml` para a instalação convencional. A compatibilidade do Qt depende também das bibliotecas e plugins disponíveis no destino.
 
-```bat
-rem Windows, a partir da raiz do projeto
-scripts\build_windows.bat
-```
+### Windows x64
 
-O build cria/reutiliza `build/nuitka-linux-venv` ou `build/nuitka-windows-venv` se faltarem dependências no Python atual. Preserva os metadados e o ícone do Windows. A distribuição intermediária fica em `dist/Pega_Pecas/`; no Windows é necessário entregar **a pasta inteira** em ZIP, não apenas o `.exe` isolado. Não há Python a instalar no computador Windows de destino. Não use onefile sem nova decisão do mantenedor.
-
-Opções conhecidas:
-
-| Variável | Finalidade |
-| --- | --- |
-| `PEGA_PECAS_NUITKA_ARGS` | Argumentos adicionais do Nuitka para diagnóstico ou ajustes. |
-| `PEGA_PECAS_BUILD_VENV` | Ambiente virtual de build alternativo. |
-| `PEGA_PECAS_CLANG_CL` | Caminho opcional fornecido pelo usuário para clang-cl no Windows. |
-| `PYTHON` | Interpretador usado pelo script AppImage (padrão `python3`). |
-| `SKIP_NUITKA_BUILD=1` | Reaproveitar bundle standalone existente; útil para alterações exclusivamente no AppRun/AppDir, desde que o bundle esteja atualizado. |
-| `APPIMAGETOOL`, `APPIMAGETOOL_VERSION`, `APPIMAGE_RUNTIME_FILE` | Seleção do empacotador/runtime AppImage conforme suporte do script. |
-| `APPIMAGE_BUILD_DIR`, `APPIMAGE_TOOLS_DIR`, `APPIMAGE_OUTPUT_DIR` | Diretórios alternativos para montagem, cache de ferramentas e saída. |
-
-### Compiladores: escolhas já confirmadas
-
-**Linux:** `--clang` por padrão. O GCC 16 apresentou esgotamento de memória no backend C do Nuitka 4.2.1 com Python 3.14 no Arch. `--low-memory --jobs=1 --lto=no` não resolveu. Apenas trocar para Clang 22.1.8 resolveu o build completo, inclusive com LTO automático. Não force low-memory, jobs=1 ou LTO desligado no Linux como tentativa genérica de corrigir memória.
-
-**Windows:** `--clang --lto=no` por padrão (clang-cl). O MSVC 14.5 falhou com `C1002` e `LNK1257`, na unidade C muito grande `module.pymupdf.mupdf.c`; desligar LTO sozinho não resolveu. clang-cl com LTO desligado compilou com sucesso. O clang-cl instalado pelo Visual Studio pode não estar no `PATH` do terminal comum. `build_nuitka.py` procura o override, depois o `PATH`, depois as instalações do Visual Studio sob Program Files, buscando LLVM x64. Não fixe edição, versão ou diretório pessoal do Visual Studio; se melhorar a descoberta, use mecanismos próprios como `vswhere` quando disponíveis. Não selecione ARM64 para um build x64.
-
-### AppImage Linux: Qt do host é requisito, não opção estética
-
-Objetivo: distribuir **um arquivo executável** `dist/Pega_Pecas-<versão>-<arch>.AppImage`, sem instalador e sem exigir Python/PySide6 instalados no destino, utilizando o Qt 6 do sistema para que todos os estilos e integrações nativos funcionem. A saída publicada atualmente visa Linux x86_64/glibc. O script prevê aarch64, mas não há confirmação de release ARM. Um AppImage pode depender de bibliotecas do sistema; não confunda arquivo único com ausência absoluta de dependências.
-
-Desenho decidido nos patches `0014` e `0016`:
-
-1. Gerar o standalone Nuitka e copiá-lo para `AppDir/usr/lib/pega-pecas`.
-2. Retirar `libQt6*.so*`, plugins Qt privados (`PySide6/qt-plugins`) e as cópias de ICU que o patch considerou provenientes do Qt empacotado. Manter as bindings PySide6/Shiboken e as dependências próprias necessárias ao programa. Se alterar essa etapa, analise o grafo de dependências antes de excluir bibliotecas.
-3. Regravar RPATH dos ELF com `patchelf` para usar `DT_RUNPATH` em vez de `DT_RPATH`, evitando a herança transitiva de RPATH do bundle. Isso reduz a chance de interferência, mas **não garante isolamento completo** de bibliotecas com SONAME igual já carregadas no processo. Não trate RUNPATH como prova de compatibilidade.
-4. O AppRun deve definir `PYSIDE_DISABLE_INTERNAL_QT_CONF=1` antes de iniciar o Python/Qt. O `qt.conf` interno do wheel PySide6 pode apontar para uma instalação que foi removida do AppImage.
-5. O hook PySide6 do Nuitka pode redefinir `QCoreApplication.libraryPaths()` ao carregar QtCore. Depois desse carregamento e **antes** de criar `QApplication`, `configure_native_qt_plugin_path()` deve restaurar o diretório de plugins informado pelo `QLibraryInfo` do Qt carregado (`PluginsPath`) e respeitar os caminhos explicitamente definidos pelo usuário.
-6. Não force `QT_STYLE_OVERRIDE`, `QT_QPA_PLATFORMTHEME`, `QT_QPA_PLATFORM` ou `LD_LIBRARY_PATH` globais. Preserve as preferências do ambiente, incluindo Wayland/X11 e configurações do desktop. Não acrescente listas fixas de diretórios de plugins de distribuições.
-7. O AppRun verifica dependências Qt e deve apresentar erro claro se o runtime requerido estiver ausente/incompatível. O código atual usa `ldd` nos módulos PySide6; `ldd` sozinho não prova que um plugin carregará nem que os símbolos Qt privados são compatíveis. Verifique seus códigos de saída e a validade dos caminhos examinados ao mexer nessa lógica.
-
-Não volte às estratégias abandonadas: empacotar só Breeze; forçar Fusion; compilar apenas no Arch para resolver a máquina do mantenedor; ou remover apenas `liblzma.so.5` como solução universal. Não coloque todos os diretórios de bibliotecas do host na frente do bundle de forma indiscriminada.
-
-**Compatibilidade real e pendências:** a meta é ampla compatibilidade entre distribuições com Qt 6 compatível e seu tema instalado, não uma garantia de execução em todo Linux. PySide6/Shiboken, bibliotecas Qt privadas e QPA podem impor restrições além da compatibilidade pública de Qt 6. Não prometa que qualquer Qt >= 6.2 funcionará sem validação real. Se usar a pilha Qt do host se mostrar inviável com as bindings atuais, explique o problema e proponha alternativas antes de contrariar o requisito. Não reintroduza uma pilha Qt privada silenciosamente.
-
-A configuração de CI entregue no `0014` escolheu Ubuntu 22.04, Python 3.10 e PySide6 6.2.4 em `scripts/requirements-appimage.txt` como baseline de build Linux, para tentar suportar Qt mais antigo. Existe uma **inconsistência a conferir** com os requisitos gerais de Python >= 3.11 e PySide6 >= 6.8 em `pyproject.toml`. O CI instala os requisitos Linux diretamente e o script acrescenta `src/` ao `PYTHONPATH`; isso pode evitar a instalação editável, mas não prova compatibilidade do código ou do Nuitka com a baseline. A resolução automática de dependências futuras e o fallback de venv também precisam ser considerados. Não altere essas versões sem verificar APIs usadas, requisitos declarados e artefato produzido. Builds locais podem usar versões diferentes, e por isso não equivalem à validação do CI.
+Execute `scripts\build_windows.bat` com uv e o SDK .NET 8 ou superior. Distribua `dist/Pega_Pecas.exe`. O launcher requer .NET Framework 4.8, verifica o SHA-256 do WinPython baixado e instala o wheel da aplicação com suas dependências no primeiro uso. Valide tanto a primeira abertura quanto a reutilização do ambiente.
 
 ## 7. GitHub Actions e releases
 
 O workflow `.github/workflows/release.yml` chama-se **Build e Release**. Sua estrutura conhecida:
 
 - `prepare`: lê a versão de `pyproject.toml`, valida a tag `v<versão>` e prepara release em rascunho quando aplicável. Não executa testes unitários.
-- `linux`: build AppImage x86_64 em `ubuntu-22.04`, com Clang, patchelf e dependências de build/validação Qt. Publica artefato `.AppImage`.
-- `windows`: build Windows x64 em `windows-2025`, Python 3.13, clang-cl e `--lto=no`. Chama diretamente `python scripts/build_nuitka.py` para não depender do `pause` do batch. Compacta o standalone em `Pega_Pecas-<versão>-Windows-x64.zip`.
+- `linux`: gera o AppImage x86_64 no Ubuntu e abre sua janela com o Qt do runner.
+- `windows`: gera o launcher x64, verifica o primeiro uso e a reabertura e disponibiliza `Pega_Pecas.exe`.
 - `publish`: publica o rascunho depois da conclusão bem-sucedida dos dois builds. As execuções manuais em branch devem produzir apenas artefatos; confira as condições de tag antes de usar `workflow_dispatch` sobre uma tag, pois as condições atuais baseiam-se na ref.
 
-Artefatos de execução são retidos por 30 dias no workflow conhecido. O workflow também inclui verificações estruturais do AppImage (`ldd`, `readelf`, ausência de Qt interno). Isso não constitui teste unitário e não substitui executar a GUI. Não invente novas barreiras artificiais de CI. Confira as versões das actions e disponibilidade das imagens de runner antes de alterá-las; não assuma que são eternamente válidas. Se atualizar dependências ou runners, preserve o contrato de compatibilidade do artefato.
+Artefatos de execução são retidos por 30 dias no workflow conhecido. O workflow também inclui verificações estruturais do AppImage (ausência de Qt interno e de links simbólicos absolutos). Isso não constitui teste unitário e não substitui executar a GUI. Não invente novas barreiras artificiais de CI. Confira as versões das actions e disponibilidade das imagens de runner antes de alterá-las; não assuma que são eternamente válidas. Se atualizar dependências ou runners, preserve o contrato de compatibilidade do artefato.
 
 Para testar um build sem publicar release: enviar as alterações para uma branch e abrir **Actions → Build e Release → Run workflow**, selecionando a branch correta. Para uma release real, a versão em `pyproject.toml`, `__version__`, janela, metadados do Windows e nome do artefato deve ser consistente. A tag é `v` seguido da versão, por exemplo:
 
@@ -262,27 +216,12 @@ liblzma.so.5: version `XZ_5.4' not found
 
 A `liblzma` antiga do bundle sombreava a do host. Não era ausência de Breeze nem um problema de nome do tema. Esse log motivou a decisão de não misturar duas pilhas Qt. O caminho `/usr/lib` aparece aqui como evidência histórica, não como caminho a ser usado no código.
 
-Depois do `0014`, um AppImage compilado localmente falhou na inicialização:
-
-```text
-Could not find the Qt platform plugin "wayland" in ""
-Could not find the Qt platform plugin "xcb" in ""
-```
-
-O `0016` introduziu `PYSIDE_DISABLE_INTERNAL_QT_CONF=1` como correção para a hipótese do `qt.conf` interno do PySide6. **Não há confirmação de execução bem-sucedida após o 0016 no histórico disponível.** Investigue a partir do estado atual se esse problema persistir. Não considere o empacotamento Linux concluído só porque a compilação ou o workflow terminou.
-
-Comandos de diagnóstico (execute na raiz ou ajuste apenas o caminho do artefato):
-
-```bash
-QT_DEBUG_PLUGINS=1 ./dist/Pega_Pecas-1.0-x86_64.AppImage 2>&1 | tee /tmp/pega-qt-plugins.log
-```
-
-Observe os caminhos pesquisados, `loaded library`, `cannot load`, `undefined symbol` e versões de símbolos ausentes. Inspecione o AppDir extraído quando necessário (`--appimage-extract`, preferencialmente em diretório temporário); confira as bibliotecas e caminhos com `readelf -d`, `ldd` e as ferramentas do loader. Para diagnosticar temporariamente o 0016 sem reconstruir, pode-se iniciar com `PYSIDE_DISABLE_INTERNAL_QT_CONF=1` no ambiente. Se apenas o AppRun mudar, `SKIP_NUITKA_BUILD=1` pode economizar recompilação.
+Para diagnosticar o AppImage, execute o artefato com `QT_DEBUG_PLUGINS=1`. Confira o diretório pesquisado, o plugin carregado e eventuais erros de símbolos ou bibliotecas. Use `--appimage-extract` em um diretório temporário para inspecionar as dependências com `readelf` e `ldd`.
 
 Critérios práticos de aceitação, quando pertinentes à alteração:
 
 - O AppImage real abre a janela no Linux com o Qt e o tema selecionado pelo usuário, sem ajustes manuais de paths, sem fallback indevido para Fusion e sem falhas Wayland/X11. Confira o carregamento do plugin realmente selecionado; não fixe Breeze como condição para usuários que escolheram outro tema. Para alegar compatibilidade entre distribuições, experimente de fato mais de um ambiente compatível.
-- O ZIP Windows extraído abre em máquina de destino sem Python instalado, com ícone, versão e estilo nativo. O build concluído não prova por si só o funcionamento do portátil.
+- O launcher Windows abre em máquina de destino sem Python instalado, com ícone, versão e estilo nativo. O build concluído não prova por si só o funcionamento do launcher.
 - Em operações PDF afetadas, confira visualmente os marcadores, intervalos, filtros, seleção, arquivos resultantes e conteúdo/paginação. Verifique que os originais ficaram intactos.
 - Em mudanças de interface, confira interação real, progresso e cancelamento, e persistência de diretórios ao fechar/reabrir o programa.
 - Em mudanças de empacotamento, confira dependências reais, conteúdo do pacote e retorno dos comandos de build. Não ignore logs de erro nem mascare falhas para fazer o CI passar.
@@ -322,10 +261,6 @@ Prefira mensagens de commit concisas, em português, com prefixos convencionais 
 | `0002` | Isolamento de dependências de build por PEP 668; não instalar no Python global à força. |
 | `0005` | Correção histórica de build Windows ainda com PyInstaller; superada pela migração. |
 | `0006-v2`–`0007` | Rename para Pega Peças, versão 1.0 e históricos independentes de diálogos com QSettings. |
-| `0008-v2`–`0009` | Migração para Nuitka, remoção do PyInstaller, scripts em `scripts/` e tratamento de metadados de build antigos. O migrador temporário não deve voltar a ser necessário. |
-| `0010-v2` | Clang padrão no Linux. O `0010` de low-memory foi descartado. |
-| `0011` | Correção histórica dos caminhos Qt do host depois do hook do Nuitka; a estratégia de coexistência com Qt privado foi superada pelo `0014`. |
-| `0012` | clang-cl automático no Windows e LTO desligado. |
 | `0013` | GitHub Actions para builds paralelos e release por tag. |
 | `0014` | AppImage sem Qt privado, paths consultados no Qt do host e baseline Linux específica no CI. A compatibilidade precisa de confirmação. |
 | `0015-v2` | Remoção total de testes unitários e de pytest, inclusive do CI. Substitui o `0015` anterior. |
