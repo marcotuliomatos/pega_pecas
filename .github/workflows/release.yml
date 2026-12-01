@@ -145,7 +145,7 @@ jobs:
       - name: Conferir primeiro uso e reabertura com WinPython
         shell: pwsh
         run: |
-          $cache = Join-Path $env:LOCALAPPDATA 'Pega Pecas'
+          $python = Join-Path $env:LOCALAPPDATA 'Pega Pecas\WPy64-*\python\pythonw.exe'
           foreach ($attempt in 1..2) {
             $app = Start-Process 'dist/Pega_Pecas.exe' -PassThru
             try {
@@ -154,7 +154,7 @@ jobs:
               $deadline = (Get-Date).AddSeconds(60)
               do {
                 $window = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object {
-                  $_.Path -like "$cache\*" -and $_.MainWindowTitle -eq "Pega Peças v$env:VERSION"
+                  $_.Path -like $python -and $_.MainWindowTitle -eq "Pega Peças v$env:VERSION"
                 } | Select-Object -First 1
                 if ($window) { break }
                 Start-Sleep -Milliseconds 250
