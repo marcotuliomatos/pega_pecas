@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import tempfile
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -53,16 +54,16 @@ def load_markers(pdf_path: str | os.PathLike[str]) -> tuple[list[Marker], int]:
     raw.sort(key=lambda x: x[1])
 
     markers: list[Marker] = []
-    for index, (title, start, depth) in enumerate(raw):
+    next_start = total_pages
+    previous_start = total_pages
+    for title, start, depth in reversed(raw):
         if start >= total_pages:
             continue
-        next_start = total_pages
-        for _, candidate, _ in raw[index + 1 :]:
-            if candidate > start:
-                next_start = candidate
-                break
-        end = max(start, min(total_pages - 1, next_start - 1))
-        markers.append(Marker(title=title, start_page=start, end_page=end, depth=depth))
+        if start != previous_start:
+            next_start = previous_start
+            previous_start = start
+        markers.append(Marker(title, start, next_start - 1, depth))
+    markers.reverse()
     return markers, total_pages
 
 
@@ -119,13 +120,48 @@ def unique_pages(markers: Iterable[Marker]) -> list[int]:
     return sorted(pages)
 
 
+def _write_pdf(writer: PdfWriter, target: Path, replace: bool) -> Path:
+    """Grava por completo antes de publicar. Nomes automáticos nunca sobrescrevem."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=target.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            writer.write(stream)
+        output = target
+        if not replace:
+            suffix = 2
+            while True:
+                try:
+                    output.touch(exist_ok=False)
+                    break
+                except FileExistsError:
+                    output = target.with_name(f"{target.stem} ({suffix}){target.suffix}")
+                    suffix += 1
+        try:
+            temporary.replace(output)
+        except OSError:
+            if not replace:
+                output.unlink(missing_ok=True)
+            raise
+        return output
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def save_pages_as_pdf(
     original_pdf: str | os.PathLike[str],
     page_indices: Iterable[int],
     output_path: str | os.PathLike[str],
     markers_to_add: Iterable[Marker] = (),
-) -> None:
+    *,
+    replace: bool = False,
+    cancelled: Callable[[], bool] | None = None,
+) -> Path:
     """Salva páginas selecionadas e recria bookmarks que ainda apontam para elas."""
+    out = Path(output_path)
+    if replace and out.exists() and out.samefile(original_pdf):
+        raise ValueError("Escolha um destino diferente do PDF original.")
     reader = PdfReader(str(original_pdf))
     writer = PdfWriter()
     selected = sorted({int(p) for p in page_indices if 0 <= int(p) < len(reader.pages)})
@@ -134,6 +170,8 @@ def save_pages_as_pdf(
 
     page_map: dict[int, int] = {}
     for new_index, old_index in enumerate(selected):
+        if cancelled and cancelled():
+            raise InterruptedError("Operação cancelada.")
         writer.add_page(reader.pages[old_index])
         page_map[old_index] = new_index
 
@@ -160,10 +198,9 @@ def save_pages_as_pdf(
             # Falha em bookmark não deve invalidar o PDF exportado.
             pass
 
-    out = Path(output_path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with out.open("wb") as stream:
-        writer.write(stream)
+    if cancelled and cancelled():
+        raise InterruptedError("Operação cancelada.")
+    return _write_pdf(writer, out, replace)
 
 
 def extract_text_from_pages(
@@ -236,16 +273,19 @@ def split_pdf(
         for page_index in range(start, end):
             writer.add_page(reader.pages[page_index])
         output = out_dir / f"{base}_parte_{part}.pdf"
-        with output.open("wb") as stream:
-            writer.write(stream)
-        outputs.append(output)
+        outputs.append(_write_pdf(writer, output, replace=False))
     return outputs
 
 
 def sanitize_filename(title: str, max_length: int = 120) -> str:
     title = re.sub(r"[\\/:*?\"<>|]+", "_", title)
     title = re.sub(r"\s+", " ", title).strip(" ._")
-    return (title or "documento")[:max_length].rstrip(" ._")
+    title = re.sub(r"[\x00-\x1f]", "_", title)
+    title = title[:max_length].rstrip(" ._") or "documento"
+    if re.fullmatch(r"CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]", title.split(".")[0].rstrip(), re.I):
+        title = "_" + title
+    # Muitos sistemas de arquivos Linux limitam cada componente a 255 bytes.
+    return title.encode("utf-8")[:240].decode("utf-8", errors="ignore").rstrip(" ._") or "documento"
 
 
 def format_size(size_bytes: float) -> str:

@@ -28,6 +28,8 @@ O projeto usa o layout `src/`, roda em Windows e Linux e pode ser iniciado como 
 - Divisão de um PDF em blocos de `N` páginas.
 - Processamento de arquivos individuais ou de uma pasta.
 
+Ao salvar peças separadas ou dividir um PDF, o programa acrescenta um sufixo como ` (2)` se o nome já estiver em uso. Na exportação para um PDF único, o destino deve ser diferente do original. O resumo de lote permite consultar os arquivos que falharam.
+
 ## Estrutura do projeto
 
 ```text
@@ -36,31 +38,27 @@ pega_pecas/
 ├── README.md
 ├── scripts/
 │   ├── build_appimage.sh
-│   ├── build_nuitka.py
+│   ├── build_windows.py
 │   ├── build_linux.sh
 │   ├── build_windows.bat
-│   ├── nuitka_entry.py
+│   ├── windows/
 │   ├── run.bat
 │   ├── run.sh
 │   └── run_dev.py
-├── src/
-│   └── pega_pecas/
-│       ├── __init__.py
-│       ├── __main__.py
-│       ├── app.py
-│       ├── dialogs.py
-│       ├── main_window.py
-│       ├── models.py
-│       ├── pdf_utils.py
-│       ├── platform_utils.py
-│       ├── workers.py
-│       └── assets/
-│           ├── logo.png
-│           └── logo.ico
-└── tests/
-    ├── test_pdf_utils.py
-    ├── test_platform_utils.py
-    └── test_version.py
+└── src/
+    └── pega_pecas/
+        ├── __init__.py
+        ├── __main__.py
+        ├── app.py
+        ├── dialogs.py
+        ├── main_window.py
+        ├── models.py
+        ├── pdf_utils.py
+        ├── platform_utils.py
+        ├── workers.py
+        └── assets/
+            ├── logo.png
+            └── logo.ico
 ```
 
 ## Requisitos
@@ -82,7 +80,7 @@ As dependências Python são declaradas em `pyproject.toml`:
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e ".[dev]"
+python -m pip install -e .
 ```
 
 ### Windows — PowerShell
@@ -91,7 +89,7 @@ python -m pip install -e ".[dev]"
 py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-python -m pip install -e ".[dev]"
+python -m pip install -e .
 ```
 
 ## Execução
@@ -114,106 +112,30 @@ Para executar diretamente do checkout, também podem ser usados os launchers em 
 python scripts/run_dev.py
 ```
 
-## Testes
+## Windows x64
 
-```bash
-python -m pytest
-```
+Distribua o arquivo `dist/Pega_Pecas.exe`. Na primeira abertura, ele baixa o WinPython 3.13.18.0 Dot da release oficial, verifica o SHA-256 e instala a aplicação incorporada e as dependências Python. Essa etapa precisa de internet e de permissão para gravar em `%LOCALAPPDATA%\Pega Pecas`. O processamento de PDFs é local. As próximas aberturas da mesma versão do launcher reutilizam esse ambiente.
 
-## Build portátil para Windows
-
-O executável Windows deve ser construído no Windows. O projeto usa **Nuitka em modo standalone**, portanto o resultado é uma pasta portátil e não exige instalação do Python no computador de destino.
-
-Execute a partir da raiz do projeto:
+O launcher requer .NET Framework 4.8 no Windows. Para construí-lo, instale uv e o SDK .NET 8 ou superior e execute:
 
 ```bat
 scripts\build_windows.bat
 ```
 
-Ou diretamente:
+## Linux x86_64
 
-```bat
-python scripts\build_nuitka.py
-```
+Execute `scripts/build_appimage.sh` ou `scripts/build_linux.sh` em Linux com uv instalado. O build inclui no AppImage uma distribuição Python relocável e as dependências da aplicação. O arquivo gerado fica em `dist/Pega_Pecas-<versão>-x86_64.AppImage`.
 
-O script cria/reutiliza um ambiente virtual de build quando necessário e instala nele o Nuitka e as dependências do projeto. O Nuitka precisa de um compilador C; no Windows, Visual Studio 2022 Build Tools/MSVC é a opção recomendada para builds de produção.
+No computador de destino, instale um Qt 6 compatível com Core, Gui, Widgets, as dependências dos bindings e o plugin Wayland ou X11 do desktop. O AppImage usa os plugins e o tema desse Qt. A baseline específica do AppImage usa Python 3.10 e PySide6 6.2.4. A instalação convencional do pacote usa os requisitos do `pyproject.toml`.
 
-Saída esperada:
-
-```text
-dist\Pega_Pecas\
-├── Pega_Pecas.exe
-└── ... dependências do bundle standalone ...
-```
-
-Para distribuir no Windows, compacte e entregue a pasta `dist\Pega_Pecas\` inteira. O usuário só precisa extrair o arquivo e executar `Pega_Pecas.exe`.
-
-Argumentos adicionais do Nuitka podem ser informados pela variável `PEGA_PECAS_NUITKA_ARGS`. Exemplo:
-
-```bat
-set PEGA_PECAS_NUITKA_ARGS=--msvc=latest
-scripts\build_windows.bat
-```
-
-## Build Linux
-
-```bash
-scripts/build_linux.sh
-```
-
-Saída esperada:
-
-```text
-dist/Pega_Pecas/Pega_Pecas
-```
-
-O build Linux também usa Nuitka standalone.
-
-## Build AppImage
-
-O AppImage deve ser construído em Linux:
-
-```bash
-scripts/build_appimage.sh
-```
-
-Em x86_64, a saída segue o formato:
-
-```text
-dist/Pega_Pecas-1.0-x86_64.AppImage
-```
-
-Em `aarch64`, o sufixo da arquitetura é `aarch64`.
-
-O script:
-
-- gera/reutiliza o bundle standalone do Nuitka;
-- monta um `AppDir`;
-- gera o `.desktop`, `AppRun` e ícone;
-- preserva os plugins Qt incluídos no bundle;
-- acrescenta os diretórios Qt6 do sistema a `QT_PLUGIN_PATH`, permitindo carregar estilos do host como Breeze quando compatíveis;
-- usa `appimagetool` do `PATH`, o caminho informado por `APPIMAGETOOL` ou uma cópia baixada para o cache do projeto;
-- aceita `APPIMAGE_RUNTIME_FILE` para builds offline;
-- aceita `SKIP_NUITKA_BUILD=1` para reutilizar um bundle já existente.
-
-Por exemplo:
-
-```bash
-SKIP_NUITKA_BUILD=1 scripts/build_appimage.sh
-```
-
-## Aparência nativa do Qt
-
-O programa não força um tema visual próprio nem aplica QSS aos controles. O Qt escolhe o estilo da plataforma, de modo que a aplicação acompanhe a aparência do Windows e, no Linux, o tema Qt disponível no ambiente desktop.
-
-No AppImage, os plugins empacotados continuam disponíveis como fallback e os diretórios Qt do sistema podem ser acrescentados aos caminhos de plugins. Isso permite utilizar estilos instalados no host, como Breeze, quando compatíveis com a versão do Qt usada pela aplicação.
+O empacotador pode ser indicado por `APPIMAGETOOL` e o runtime por `APPIMAGE_RUNTIME_FILE`. Quando necessário, o script baixa o appimagetool para o cache de build.
 
 ## Compatibilidade de arquivos
 
 Caminhos são manipulados com `pathlib`. A descoberta de PDFs trata a extensão sem diferenciar maiúsculas de minúsculas, portanto nomes como `processo.pdf`, `PROCESSO.PDF` e `Processo.Pdf` são aceitos tanto no Windows quanto no Linux.
 
-Os recursos gráficos ficam dentro do pacote `pega_pecas`, funcionando em instalação editável, `site-packages` e bundles standalone do Nuitka.
+Os recursos gráficos ficam dentro do pacote `pega_pecas`, funcionando em instalação editável, `site-packages` e nos pacotes de distribuição.
 
 ## Observação sobre o programa original
 
-O executável original usado como referência estava compilado com Nuitka e não continha o código-fonte Python. Esta implementação reproduz os fluxos observáveis em Python/PySide6 e usa bibliotecas atuais para manipulação de PDF.
+O executável original usado como referência não continha o código-fonte Python. Esta implementação reproduz os fluxos observáveis em Python/PySide6 e usa bibliotecas atuais para manipulação de PDF.

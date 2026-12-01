@@ -116,6 +116,7 @@ class PreviewDialog(QDialog):
         self.page_indices = page_indices
         self.dpi = 110
         self.doc = None
+        self.page_position = 0
         self.setWindowTitle(f"Pré-visualização: {title}")
         self.resize(900, 720)
 
@@ -129,6 +130,12 @@ class PreviewDialog(QDialog):
         controls.addWidget(self.zoom_out)
         controls.addWidget(self.zoom_label)
         controls.addWidget(self.zoom_in)
+        self.previous = QPushButton("Página anterior")
+        self.following = QPushButton("Próxima página")
+        self.previous.clicked.connect(lambda: self.move_page(-1))
+        self.following.clicked.connect(lambda: self.move_page(1))
+        controls.addWidget(self.previous)
+        controls.addWidget(self.following)
         controls.addStretch(1)
         root.addLayout(controls)
 
@@ -136,10 +143,9 @@ class PreviewDialog(QDialog):
         root.addWidget(self.status)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.container = QWidget()
-        self.pages_layout = QVBoxLayout(self.container)
-        self.pages_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
-        self.scroll.setWidget(self.container)
+        self.page_image = QLabel()
+        self.page_image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.scroll.setWidget(self.page_image)
         root.addWidget(self.scroll, 1)
 
         self.zoom_out.clicked.connect(lambda: self.change_zoom(-20))
@@ -154,27 +160,26 @@ class PreviewDialog(QDialog):
         self.zoom_label.setText(self._zoom_text())
         self.render_pages()
 
+    def move_page(self, delta: int):
+        self.page_position += delta
+        self.render_pages()
+        self.scroll.verticalScrollBar().setValue(0)
+
     def render_pages(self):
-        while self.pages_layout.count():
-            item = self.pages_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        self.previous.setEnabled(self.page_position > 0)
+        self.following.setEnabled(self.page_position + 1 < len(self.page_indices))
+        self.page_image.clear()
         if fitz is None:
             self.status.setText("PyMuPDF não está instalado; a pré-visualização não está disponível.")
             return
         try:
             if self.doc is None:
                 self.doc = fitz.open(self.pdf_path)
-            for pos, page_index in enumerate(self.page_indices, 1):
-                self.status.setText(f"Renderizando página {pos} de {len(self.page_indices)}...")
-                page = self.doc.load_page(page_index)
-                pix = page.get_pixmap(dpi=self.dpi, alpha=False)
-                fmt = QImage.Format.Format_RGB888 if pix.n < 4 else QImage.Format.Format_RGBA8888
-                image = QImage(pix.samples, pix.width, pix.height, pix.stride, fmt).copy()
-                label = QLabel()
-                label.setPixmap(QPixmap.fromImage(image))
-                self.pages_layout.addWidget(label, alignment=Qt.AlignmentFlag.AlignHCenter)
-            self.status.setText(f"Pronto. ({len(self.page_indices)} páginas exibidas)")
+            page = self.doc.load_page(self.page_indices[self.page_position])
+            pix = page.get_pixmap(dpi=self.dpi, alpha=False)
+            image = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGB888)
+            self.page_image.setPixmap(QPixmap.fromImage(image))
+            self.status.setText(f"Página {self.page_position + 1} de {len(self.page_indices)}")
         except Exception as exc:
             self.status.setText(f"Erro ao carregar PDF: {exc}")
 

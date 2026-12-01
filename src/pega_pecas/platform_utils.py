@@ -6,18 +6,7 @@ from pathlib import Path
 
 
 def asset_path(filename: str) -> Path:
-    """Retorna um recurso em modo fonte, instalado ou bundle standalone."""
-    package_asset = Path(__file__).resolve().parent / "assets" / filename
-    if package_asset.exists():
-        return package_asset
-
-    # Em builds standalone, os dados do pacote ficam ao lado do executável.
-    executable_dir = Path(sys.executable).resolve().parent
-    bundled_asset = executable_dir / "pega_pecas" / "assets" / filename
-    if bundled_asset.exists():
-        return bundled_asset
-
-    return package_asset
+    return Path(__file__).resolve().parent / "assets" / filename
 
 
 def list_pdf_files(directory: str | os.PathLike[str]) -> list[Path]:
@@ -32,13 +21,7 @@ def list_pdf_files(directory: str | os.PathLike[str]) -> list[Path]:
 
 
 def configure_native_qt_plugin_path() -> None:
-    """Usa exclusivamente os plugins pertencentes ao Qt6 do host no Linux.
-
-    O AppImage Linux não leva libQt6 nem plugins Qt próprios. Depois de QtCore
-    ser carregado, consultamos QLibraryInfo do próprio Qt do sistema e
-    restauramos o diretório de plugins nativo que o hook do Nuitka substitui.
-    Assim estilo e platform theme pertencem à mesma instalação Qt do desktop.
-    """
+    """Inclui o diretório informado pelo Qt carregado e os caminhos do usuário."""
     if not sys.platform.startswith("linux"):
         return
 

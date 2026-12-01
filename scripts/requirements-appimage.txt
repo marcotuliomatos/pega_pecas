@@ -1,7 +1,4 @@
-# Baseline deliberada do AppImage Linux.
-# O artefato remove as libQt6 do wheel e usa o Qt6 do host. Compilar os
-# bindings contra Qt 6.2.4 maximiza a faixa de Qt6 compatível no destino.
-Nuitka>=4,<5
+# Bindings da baseline Qt do AppImage Linux x86_64.
 PySide6==6.2.4
 pypdf>=5,<7
 PyMuPDF>=1.24,<2

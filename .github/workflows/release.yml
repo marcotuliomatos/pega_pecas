@@ -63,13 +63,12 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "Release $GITHUB_REF_NAME já existe; ela será reutilizada."
+            [[ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" == true ]] || {
+              echo "A release já foi publicada." >&2
+              exit 1
+            }
           else
-            gh release create "$GITHUB_REF_NAME" \
-              --draft \
-              --verify-tag \
-              --generate-notes \
-              --title "Pega Peças $GITHUB_REF_NAME"
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "Pega Peças $GITHUB_REF_NAME"
           fi
 
   linux:
@@ -83,72 +82,31 @@ jobs:
       - name: Obter código
         uses: actions/checkout@v7
 
-      # PySide6 6.2.4 é a baseline Linux deliberada. O AppImage descarta as
-      # libQt6 do wheel e usa o Qt6 do host; compilar os bindings contra uma
-      # versão antiga permite executá-los com Qt6 mais novo graças à
-      # compatibilidade binária para frente do Qt dentro da major 6.
-      - name: Configurar Python da baseline Qt 6.2
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.10"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-
-      - name: Instalar ferramentas e Qt6 de validação
-        shell: bash
+      - name: Instalar ferramentas e Qt do sistema
         run: |
+          python3 -m venv "$RUNNER_TEMP/uv"
+          "$RUNNER_TEMP/uv/bin/pip" install uv
+          echo "$RUNNER_TEMP/uv/bin" >> "$GITHUB_PATH"
           sudo apt-get update
-          sudo apt-get install -y clang desktop-file-utils patchelf qt6-base-dev binutils
-          clang --version
-          patchelf --version
+          sudo apt-get install -y qt6-base-dev xvfb xauth xdotool desktop-file-utils
 
-      - name: Instalar dependências de build Linux
-        shell: bash
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r scripts/requirements-appimage.txt
-          python -c "import PySide6; print('PySide6 baseline:', PySide6.__version__)"
+      - name: Gerar AppImage
+        run: scripts/build_appimage.sh
 
-      - name: Construir AppImage
-        env:
-          PYTHON: python
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod +x scripts/build_appimage.sh scripts/build_linux.sh
-          scripts/build_appimage.sh
-
-      - name: Validar AppImage e uso do Qt6 do host
+      - name: Abrir AppImage com o Qt do runner
         shell: bash
         run: |
           set -euo pipefail
           image="dist/Pega_Pecas-${VERSION}-x86_64.AppImage"
-          test -f "$image"
-          chmod +x "$image"
-          ls -lh "$image"
-
-          rm -rf squashfs-root
           "$image" --appimage-extract >/dev/null
-          app_lib="squashfs-root/usr/lib/pega-pecas"
-
-          if find "$app_lib" -maxdepth 1 -type f -name 'libQt6*.so*' -print -quit | grep -q .; then
-            echo "Erro: o AppImage ainda contém libQt6." >&2
-            exit 1
-          fi
-          test ! -d "$app_lib/PySide6/qt-plugins"
-
-          # Ubuntu 22.04 fornece Qt 6.2.x. Se os bindings não resolverem
-          # contra o Qt do runner, o artefato não é publicado.
-          ldd "$app_lib/PySide6/QtCore.so" | tee /tmp/pega-qtcore-ldd.txt
-          ! grep -q '=> not found' /tmp/pega-qtcore-ldd.txt
-          grep -q 'libQt6Core.so.6 => /' /tmp/pega-qtcore-ldd.txt
-
-          # DT_RUNPATH não é herdado por dependências transitivas. Isto evita
-          # que libs privadas do Python no AppImage contaminem plugins KDE/Qt
-          # carregados do host.
-          readelf -d "$app_lib/Pega_Pecas" | grep -q '(RUNPATH)'
-          ! readelf -d "$app_lib/Pega_Pecas" | grep -q '(RPATH)'
-          rm -rf squashfs-root
+          test -z "$(find squashfs-root -name 'libQt6*.so*' -print -quit)"
+          test -z "$(find squashfs-root -type l -lname '/*' -print -quit)"
+          xvfb-run -a bash -eu -c '
+            squashfs-root/AppRun &
+            pid=$!
+            trap "kill $pid 2>/dev/null || true" EXIT
+            timeout 30 xdotool search --sync --all --onlyvisible --pid "$pid" --name "Pega Peças v$VERSION"
+          '
 
       - name: Guardar artefato do workflow
         uses: actions/upload-artifact@v7
@@ -157,17 +115,6 @@ jobs:
           path: dist/Pega_Pecas-${{ needs.prepare.outputs.version }}-x86_64.AppImage
           if-no-files-found: error
           retention-days: 30
-
-      - name: Anexar AppImage à release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          gh release upload "$GITHUB_REF_NAME" \
-            "dist/Pega_Pecas-${VERSION}-x86_64.AppImage" \
-            --clobber
 
   windows:
     name: Windows x64 portátil
@@ -187,52 +134,45 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
-      - name: Mostrar LLVM disponível no runner
+      - name: Construir launcher WinPython
         shell: pwsh
         run: |
-          $clang = Get-Command clang-cl.exe -ErrorAction SilentlyContinue
-          if ($clang) {
-            & $clang.Source --version
-          } else {
-            Write-Host "clang-cl não está no PATH; build_nuitka.py tentará localizá-lo no Visual Studio."
-          }
+          python -m pip install uv
+          python scripts/build_windows.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Construir Windows standalone com Nuitka
-        shell: pwsh
-        run: python scripts/build_nuitka.py
-
-      - name: Empacotar portátil Windows
+      - name: Conferir primeiro uso e reabertura com WinPython
         shell: pwsh
         run: |
-          $exe = "dist\Pega_Pecas\Pega_Pecas.exe"
-          if (-not (Test-Path $exe)) {
-            throw "Executável não encontrado: $exe"
+          $cache = Join-Path $env:LOCALAPPDATA 'Pega Pecas'
+          foreach ($attempt in 1..2) {
+            $app = Start-Process 'dist/Pega_Pecas.exe' -PassThru
+            try {
+              if (!$app.WaitForExit(600000)) { throw "Tempo esgotado na inicialização." }
+              if ($app.ExitCode -ne 0) { throw "O launcher retornou $($app.ExitCode)." }
+              $deadline = (Get-Date).AddSeconds(60)
+              do {
+                $window = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object {
+                  $_.Path -like "$cache\*" -and $_.MainWindowTitle -eq "Pega Peças v$env:VERSION"
+                } | Select-Object -First 1
+                if ($window) { break }
+                Start-Sleep -Milliseconds 250
+              } while ((Get-Date) -lt $deadline)
+              if (!$window) { throw "A janela do WinPython não abriu." }
+              $window.CloseMainWindow() | Out-Null
+              if (!$window.WaitForExit(10000)) { $window.Kill() }
+            } finally {
+              if (!$app.HasExited) { $app.Kill() }
+            }
           }
-
-          $zip = "dist\Pega_Pecas-$env:VERSION-Windows-x64.zip"
-          if (Test-Path $zip) {
-            Remove-Item $zip -Force
-          }
-          Compress-Archive -Path "dist\Pega_Pecas" -DestinationPath $zip -CompressionLevel Optimal
-          Get-Item $zip | Format-List FullName, Length
 
       - name: Guardar artefato do workflow
         uses: actions/upload-artifact@v7
         with:
           name: Pega_Pecas-${{ needs.prepare.outputs.version }}-Windows-x64
-          path: dist/Pega_Pecas-${{ needs.prepare.outputs.version }}-Windows-x64.zip
+          path: dist/Pega_Pecas.exe
           if-no-files-found: error
           retention-days: 30
-
-      - name: Anexar ZIP Windows à release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
-        run: |
-          gh release upload "${{ github.ref_name }}" `
-            "dist\Pega_Pecas-$env:VERSION-Windows-x64.zip" `
-            --clobber
 
   publish:
     name: Publicar release
@@ -244,8 +184,19 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-      - name: Publicar rascunho somente após os dois builds concluírem
+      - uses: actions/download-artifact@v8
+        with:
+          path: artefatos
+          merge-multiple: true
+
+      - name: Publicar os dois artefatos do rascunho
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         shell: bash
-        run: gh release edit "$GITHUB_REF_NAME" --draft=false
+        run: |
+          set -euo pipefail
+          [[ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" == true ]]
+          gh release upload "$GITHUB_REF_NAME" "artefatos/Pega_Pecas-$VERSION-x86_64.AppImage" "artefatos/Pega_Pecas.exe" --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false

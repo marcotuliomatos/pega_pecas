@@ -515,38 +515,64 @@ class MainWindow(QMainWindow):
         if not docs:
             self._error("Erro", "Nenhum documento válido selecionado para extrair.")
             return
-        try:
-            if self.radio_single.isChecked():
-                path = self.file_dialogs.save_file(
-                    self,
-                    "Salvar PDF",
-                    "extract/save_pdf",
-                    "Arquivos PDF (*.pdf)",
-                    default_suffix="pdf",
-                )
-                if not path:
-                    return
-                if not path.lower().endswith(".pdf"):
-                    path += ".pdf"
-                save_pages_as_pdf(self.current_pdf_path, unique_pages(docs), path, docs)
-                QMessageBox.information(self, "Sucesso", f"PDF salvo em:\n{path}")
-            else:
-                out_dir = self.file_dialogs.existing_directory(
-                    self, "Selecione a pasta para salvar", "extract/save_pdf"
-                )
-                if not out_dir:
-                    return
-                successes = failures = 0
-                for marker in docs:
-                    out = Path(out_dir) / f"{sanitize_filename(marker.title)}.pdf"
-                    try:
-                        save_pages_as_pdf(self.current_pdf_path, marker.pages, out, [marker])
-                        successes += 1
-                    except Exception:
-                        failures += 1
-                QMessageBox.information(self, "Concluído", f"Sucessos: {successes}\nFalhas: {failures}")
-        except Exception as exc:
-            self._error("Erro", str(exc))
+        source = self.current_pdf_path
+        if self.radio_single.isChecked():
+            path = self.file_dialogs.save_file(
+                self, "Salvar PDF", "extract/save_pdf", "Arquivos PDF (*.pdf)", default_suffix="pdf"
+            )
+            if not path:
+                return
+            confirmed_destination = path.lower().endswith(".pdf") and Path(path).exists()
+            if not path.lower().endswith(".pdf"):
+                path += ".pdf"
+
+            def write_single(progress, cancelled):
+                if cancelled():
+                    raise InterruptedError
+                progress(0, 0, "Salvando PDF...")
+                return save_pages_as_pdf(source, unique_pages(docs), path, docs,
+                                         replace=confirmed_destination, cancelled=cancelled)
+
+            self._run_task("Salvando PDF...", write_single, (), lambda out: QMessageBox.information(
+                self, "Sucesso", f"PDF salvo em:\n{out}"
+            ))
+            return
+
+        folder = self.file_dialogs.existing_directory(self, "Selecione a pasta para salvar", "extract/save_pdf")
+        if not folder:
+            return
+
+        def write_separate(progress, cancelled):
+            successes = 0
+            errors = []
+            for index, marker in enumerate(docs, 1):
+                if cancelled():
+                    raise InterruptedError
+                progress(index, len(docs), f"Salvando peça {index} de {len(docs)}...")
+                out = Path(folder) / f"{sanitize_filename(marker.title)}.pdf"
+                try:
+                    save_pages_as_pdf(source, marker.pages, out, [marker], cancelled=cancelled)
+                    successes += 1
+                except InterruptedError:
+                    raise
+                except Exception as exc:
+                    errors.append(f"{out.name}: {exc}")
+            return successes, errors
+
+        self._run_task("Salvando peças...", write_separate, (), self._show_batch_result)
+
+    def _show_batch_result(self, result):
+        count, errors = result
+        message = f"Total concluído: {count}"
+        if errors:
+            dialog = QMessageBox(self)
+            dialog.setIcon(QMessageBox.Icon.Warning)
+            dialog.setWindowTitle("Processamento com falhas")
+            dialog.setText(f"{message}\nFalhas: {len(errors)}")
+            dialog.setDetailedText("\n".join(errors))
+            dialog.exec()
+        else:
+            QMessageBox.information(self, "Processamento concluído", message)
 
     def execute_text_extraction(self):
         if not self.current_pdf_path:
@@ -598,19 +624,17 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Aviso", "Nenhum PDF encontrado na pasta.")
             return
 
-        def done(count):
-            QMessageBox.information(self, "Processamento em Lote", f"Processo finalizado!\nDocumentos extraídos: {count}")
-
         self._run_task(
             "Processando Pasta...",
             self._worker_batch_extract,
             (pdfs, Path(out_dir), selected_titles),
-            done,
+            self._show_batch_result,
         )
 
     @staticmethod
     def _worker_batch_extract(pdfs, out_dir, selected_titles, progress, cancelled):
         successes = 0
+        errors = []
         total = len(pdfs)
         for index, path in enumerate(pdfs, 1):
             if cancelled():
@@ -624,9 +648,9 @@ class MainWindow(QMainWindow):
                 output = out_dir / f"{path.stem}_extraido.pdf"
                 save_pages_as_pdf(path, unique_pages(docs), output, docs)
                 successes += len(docs)
-            except Exception:
-                continue
-        return successes
+            except Exception as exc:
+                errors.append(f"{path.name}: {exc}")
+        return successes, errors
 
     def save_filters(self):
         if not self.active_filters and not self.limit_documents.isChecked():
@@ -673,7 +697,7 @@ class MainWindow(QMainWindow):
                 limit = {}
             elif isinstance(data, dict):
                 filters = data.get("filters", [])
-                case_insensitive = bool(data.get("case_insensitive", False))
+                case_insensitive = data.get("case_insensitive", False)
                 limit = data.get("limit", {})
                 if not isinstance(limit, dict):
                     raise ValueError("Formato de filtros inválido.")
@@ -683,12 +707,19 @@ class MainWindow(QMainWindow):
             if not isinstance(filters, list) or not all(isinstance(x, str) for x in filters):
                 raise ValueError("Formato de filtros inválido.")
 
+            count = limit.get("count", self.limit_spin.value())
+            position = limit.get("position", "primeiros")
+            enabled = limit.get("enabled", False)
+            if (type(case_insensitive) is not bool or type(enabled) is not bool
+                    or type(count) is not int or not 1 <= count <= self.limit_spin.maximum()
+                    or position not in ("primeiros", "últimos")):
+                raise ValueError("Opções de filtro inválidas.")
+
             self.active_filters = list(dict.fromkeys(x.strip() for x in filters if x.strip()))
             self.case_insensitive.setChecked(case_insensitive)
-            self.limit_spin.setValue(max(1, int(limit.get("count", self.limit_spin.value()))))
-            position = str(limit.get("position", "primeiros"))
-            self.limit_position.setCurrentText(position if position in {"primeiros", "últimos"} else "primeiros")
-            self.limit_documents.setChecked(bool(limit.get("enabled", False)))
+            self.limit_spin.setValue(count)
+            self.limit_position.setCurrentText(position)
+            self.limit_documents.setChecked(enabled)
             self._rebuild_badges()
             self.refresh_extract_results()
             QMessageBox.information(self, "Sucesso", f"Filtros carregados de: {path}")
@@ -773,14 +804,13 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Aviso", "Nenhum PDF encontrado.")
             return
 
-        def done(total_created):
-            QMessageBox.information(self, "Divisão de Pasta Concluída", f"Total de arquivos criados: {total_created}")
-
-        self._run_task("Dividindo Pasta...", self._worker_split_folder, (pdfs, Path(out_dir), self.chunk_spin.value()), done)
+        self._run_task("Dividindo Pasta...", self._worker_split_folder,
+                       (pdfs, Path(out_dir), self.chunk_spin.value()), self._show_batch_result)
 
     @staticmethod
     def _worker_split_folder(pdfs, out_dir, chunk, progress, cancelled):
         total_created = 0
+        errors = []
         total = len(pdfs)
         for index, path in enumerate(pdfs, 1):
             if cancelled():
@@ -789,9 +819,11 @@ class MainWindow(QMainWindow):
             try:
                 outputs = split_pdf(path, out_dir, chunk, cancelled=cancelled)
                 total_created += len(outputs)
-            except Exception:
-                continue
-        return total_created
+            except InterruptedError:
+                raise
+            except Exception as exc:
+                errors.append(f"{path.name}: {exc}")
+        return total_created, errors
 
     def closeEvent(self, event: QCloseEvent):
         if self.active_worker is not None:
