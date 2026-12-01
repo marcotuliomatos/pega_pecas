@@ -104,7 +104,7 @@ def markers_by_titles(markers: Iterable[Marker], titles: Iterable[str]) -> list[
     """Retorna, na ordem do PDF, os marcadores cujos títulos foram selecionados.
 
     Esta função é usada no processamento em lote: as checkboxes marcadas no
-    PDF de referência definem quais tipos de documento devem ser pinçados nos
+    PDF de referência definem quais tipos de documento devem ser extraídos nos
     demais PDFs da pasta.
     """
     wanted = {title for title in titles if title}

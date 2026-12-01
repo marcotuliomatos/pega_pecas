@@ -24,7 +24,7 @@ Instruções para agentes de programação (vibe coding, IDEs assistidas por IA 
 - Idioma da interface e comunicação com o mantenedor: português brasileiro. Preserve acentos, nomes e terminologia jurídica.
 - Autor/organização já usados nos metadados e nas configurações Qt: `Hudson Queiroz`. Preserve esses identificadores; mudanças podem afetar as configurações persistentes do usuário.
 
-O projeto é uma aplicação desktop para selecionar, extrair, visualizar e dividir peças de documentos PDF, especialmente PDFs com marcadores de processos judiciais. É uma reimplementação em Python/PySide6 do antigo **Pinça Peças v2.0**, cujo executável Windows foi usado como referência. Não se dispõe do código-fonte original; não afirme que comportamentos inferidos são comprovadamente idênticos aos do original.
+O projeto é uma aplicação desktop para selecionar, extrair, visualizar e dividir peças de documentos PDF, especialmente PDFs com marcadores de processos judiciais. É uma reimplementação em Python/PySide6 baseada no executável Windows usado como referência. Não se dispõe do código-fonte original; não afirme que comportamentos inferidos são comprovadamente idênticos aos do original.
 
 O processamento é local. Não introduza serviços externos, telemetria, envio de documentos, dependências de rede em tempo de execução ou OCR sem solicitação. PDFs judiciais e seus textos podem conter dados pessoais e sigilosos; não os exponha em logs, commits ou serviços externos.
 
