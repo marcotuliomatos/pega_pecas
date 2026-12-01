@@ -143,15 +143,6 @@ class MainWindow(QMainWindow):
         description.setWordWrap(True)
         layout.addWidget(description)
         layout.addWidget(QLabel("Os documentos são processados no seu computador."))
-        contact = QGroupBox("Contato")
-        details = QVBoxLayout(contact)
-        details.addWidget(QLabel("Marco Matos"))
-        email = "marco.matos@tjpi.jus.br"
-        link = QLabel(f'<a href="mailto:{email}">{email}</a>')
-        link.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
-        link.setOpenExternalLinks(True)
-        details.addWidget(link)
-        layout.addWidget(contact)
         layout.addStretch()
         self.tabs.addTab(tab, "Sobre")
 
