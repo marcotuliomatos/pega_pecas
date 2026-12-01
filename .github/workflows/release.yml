@@ -1,4 +1,5 @@
 name: Build e Release
+run-name: Build e Release · ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
@@ -88,7 +89,7 @@ jobs:
           "$RUNNER_TEMP/uv/bin/pip" install uv
           echo "$RUNNER_TEMP/uv/bin" >> "$GITHUB_PATH"
           sudo apt-get update
-          sudo apt-get install -y qt6-base-dev xvfb xauth xdotool desktop-file-utils
+          sudo apt-get install -y libqt6qml6 qt6-base-dev xvfb xauth xdotool desktop-file-utils
 
       - name: Gerar AppImage
         run: scripts/build_appimage.sh
