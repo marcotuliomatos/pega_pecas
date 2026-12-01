@@ -40,6 +40,8 @@ site="$("$python" -I -c 'import sysconfig; print(sysconfig.get_path("purelib"))'
 [[ "$(realpath "$site")" == "$(realpath "$APPDIR")/"* ]] || { echo "O Python não é relocável." >&2; exit 1; }
 uv pip install --python "$python" --target "$site" -r "$SCRIPT_DIR/requirements-appimage.txt"
 # O wheel inclui um runtime Qt completo. O AppImage utiliza o Qt do desktop.
+# Omite a nota histórica PYSIDE-829 sobre código compilado na cópia distribuída.
+sed -i '/^[[:space:]]*# PYSIDE-829:/d' "$site/PySide6/__init__.py"
 rm -rf "$site/PySide6/Qt" "$site/PySide6/examples"
 find "$site/PySide6" -maxdepth 1 -name 'Qt*.so' \
     ! -name 'QtCore.*' ! -name 'QtGui.*' ! -name 'QtWidgets.*' -delete
