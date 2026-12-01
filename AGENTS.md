@@ -90,7 +90,7 @@ Diretórios como `build/`, `dist/`, `.cache/`, `.venv/`, `__pycache__/`, `*.egg-
 
 ### Extração de Peças
 
-A janela deve manter duas abas: **Extração de Peças** e **Divisão por Páginas**. A antiga aba de atos recentes foi removida deliberadamente. Não reintroduza essa aba nem o antigo diálogo de ajuda/sobre, a barra de status ou margens visuais arbitrárias sem pedido.
+A janela deve manter três abas: **Extração de Peças**, **Divisão por Páginas** e **Sobre**. A antiga aba de atos recentes foi removida deliberadamente. Não reintroduza essa aba nem o antigo diálogo de ajuda/sobre, a barra de status ou margens visuais arbitrárias sem pedido.
 
 Fluxo de extração:
 

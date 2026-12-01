@@ -127,6 +127,33 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.tab_split, "Divisão por Páginas")
         self._build_extract_tab()
         self._build_split_tab()
+        self._build_about_tab()
+
+    def _build_about_tab(self):
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        icon = QLabel()
+        icon.setPixmap(self.windowIcon().pixmap(96, 96))
+        layout.addWidget(icon)
+        layout.addWidget(QLabel(f"<b>Pega Peças v{__version__}</b>"))
+        description = QLabel(
+            "Selecione peças pelos marcadores de um PDF, visualize as páginas e "
+            "extraia documentos ou texto. Você também pode dividir PDFs em blocos de páginas."
+        )
+        description.setWordWrap(True)
+        layout.addWidget(description)
+        layout.addWidget(QLabel("Os documentos são processados no seu computador."))
+        contact = QGroupBox("Contato")
+        details = QVBoxLayout(contact)
+        details.addWidget(QLabel("Marco Matos"))
+        email = "marco.matos@tjpi.jus.br"
+        link = QLabel(f'<a href="mailto:{email}">{email}</a>')
+        link.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        link.setOpenExternalLinks(True)
+        details.addWidget(link)
+        layout.addWidget(contact)
+        layout.addStretch()
+        self.tabs.addTab(tab, "Sobre")
 
     def _build_extract_tab(self):
         root = QVBoxLayout(self.tab_extract)
